@@ -11,7 +11,7 @@ public class FunscriptMetadata
 {
     [JsonPropertyName("creator")] public string? Creator { get; set; }
     [JsonPropertyName("description")] public string? Description { get; set; }
-    [JsonPropertyName("duration")] public int Duration { get; set; }
+    [JsonPropertyName("duration")] public double Duration { get; set; }
     [JsonPropertyName("license")] public string? License { get; set; }
     [JsonPropertyName("notes")] public string? Notes { get; set; }
     [JsonPropertyName("performers")] public List<string>? Performers { get; set; }

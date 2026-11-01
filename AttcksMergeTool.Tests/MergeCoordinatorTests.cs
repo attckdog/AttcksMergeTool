@@ -99,7 +99,7 @@ public class MergeCoordinatorTests
 
         Assert.Equal([0, 2048], merged.Bookmarks!.Select(bookmark => bookmark.Time));
         Assert.Equal([0, 1000, 2048, 2548], merged.Actions!.Select(action => action.At));
-        Assert.Equal(7168 / 1000, merged.Metadata!.Duration);
+        Assert.Equal(7.168, merged.Metadata!.Duration);
     }
 
     /// <remarks>
@@ -138,7 +138,7 @@ public class MergeCoordinatorTests
             merged.Actions!.Select(action => (action.At, action.Pos)));
 
         // The script covers exactly what the three segments add up to.
-        Assert.Equal((2048 + 1000 + 5120) / 1000, merged.Metadata!.Duration);
+        Assert.Equal((2048 + 1000 + 5120) / 1000.0, merged.Metadata!.Duration);
     }
 
     /// <remarks>

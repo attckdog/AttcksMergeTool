@@ -302,7 +302,7 @@ public sealed class FunscriptMerger
     private FunscriptMetadata BuildMetadata(MergeState state) => new() {
         Creator = state.Metadata.Creators.JoinOrNull(", "),
         Description = state.Metadata.Descriptions.JoinOrNull(Environment.NewLine),
-        Duration = state.CurrentOffsetMs / 1000,
+        Duration = state.CurrentOffsetMs / 1000.0,
         License = state.Metadata.Licenses.JoinOrNull(", "),
         Notes = state.Metadata.Notes.JoinOrNull(Environment.NewLine),
         Performers = state.Metadata.Performers.ToListOrNull(),

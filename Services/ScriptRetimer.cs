@@ -98,7 +98,7 @@ public static class ScriptRetimer
             }
         }
 
-        if (document.Metadata is not null) document.Metadata.Duration = measuredTotalMs / 1000;
+        if (document.Metadata is not null) document.Metadata.Duration = measuredTotalMs / 1000.0;
 
         return new Result(true, maxShiftMs, measuredTotalMs, null);
     }

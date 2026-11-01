@@ -28,7 +28,7 @@ public class ScriptRetimerTests
         // Scene A does not move; scene B and everything in it moves by A's 48ms of padding.
         Assert.Equal([0, 1000, 2048, 2548], document.Actions!.Select(action => action.At));
         Assert.Equal([0, 2048], document.Bookmarks!.Select(bookmark => bookmark.Time));
-        Assert.Equal(7, document.Metadata!.Duration);
+        Assert.Equal(7.168, document.Metadata!.Duration);
     }
 
     /// <remarks>
