@@ -119,6 +119,16 @@ public sealed class AppSettings
     public int MaxAxisSpeed { get; set; } = 100;
 
     /// <summary>
+    /// Close the merged video with credits slides naming who made each scene and whose voice
+    /// clips were mixed into it.
+    /// </summary>
+    /// <remarks>
+    /// On by default: the voice pack's terms ask for its performers to be credited wherever
+    /// their clips are used, and the end of the video is where that travels with it.
+    /// </remarks>
+    public bool AddCreditsSlides { get; set; } = true;
+
+    /// <summary>
     /// Leave a video out of the merge when no funscript shares its name.
     /// </summary>
     /// <remarks>

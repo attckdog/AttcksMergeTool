@@ -47,7 +47,7 @@ public static class ScriptRetimer
         IReadOnlyList<EncodedSegment> segments) {
         if (spans.Count == 0 || segments.Count == 0) return Result.Failed("there was nothing to line up");
 
-        int sceneCount = segments.Count(segment => !segment.IsGap);
+        int sceneCount = segments.Count(segment => segment.IsScene);
 
         if (spans.Count != sceneCount) {
             return Result.Failed(
@@ -63,9 +63,9 @@ public static class ScriptRetimer
                 return Result.Failed($"segment {i + 1} ({segments[i].SceneName}) could not be measured");
             }
 
-            // A gap owns no span. It still moves everything after it, so its length counts
-            // towards the running total - it just does not claim a scene's correction.
-            if (!segments[i].IsGap) {
+            // A gap owns no span, and nor does a credits slide. Each still takes up time, so its
+            // length counts towards the running total - it just does not claim a scene's correction.
+            if (segments[i].IsScene) {
                 // Position, not name, is what the concat honours - but a mismatch here means the
                 // two lists were built from different things and every offset below would be wrong.
                 if (!string.Equals(spans[scene].Name, segments[i].SceneName, StringComparison.OrdinalIgnoreCase)) {

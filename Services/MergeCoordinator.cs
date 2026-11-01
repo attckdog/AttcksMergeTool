@@ -128,6 +128,10 @@ public sealed class MergeCoordinator
         DeleteChapterMetadata();
 
         try {
+            IReadOnlyList<SceneCredits>? credits = plannedVideos.Count > 0 && _options.AddCreditsSlides
+                ? await ReadCreditsAsync(plan, cancellationToken)
+                : null;
+
             var scriptMerger = new FunscriptMerger(_logger, _options, _trims, _probe);
             FunscriptMergeResult? mergeResult = await scriptMerger.MergeAsync(plan.Entries, progress, cancellationToken);
 
@@ -137,7 +141,7 @@ public sealed class MergeCoordinator
                 IReadOnlyList<EncodedSegment> segments;
 
                 try {
-                    segments = await videoMerger.MergeAsync(plannedVideos, mergeResult, progress, cancellationToken);
+                    segments = await videoMerger.MergeAsync(plannedVideos, mergeResult, credits, progress, cancellationToken);
                 } finally {
                     // Whatever the voice clips were measured at is worth keeping, even from a run
                     // that went on to fail: the next one will pick many of the same clips.
@@ -229,6 +233,22 @@ public sealed class MergeCoordinator
         return scanned
             .OrderBy(path => rank.TryGetValue(path, out int index) ? index : int.MaxValue)
             .ToList();
+    }
+
+    /// <summary>
+    /// What each planned video's scripts credit, in the order the videos are encoded, for the
+    /// credits slides that close the output.
+    /// </summary>
+    private static async Task<IReadOnlyList<SceneCredits>> ReadCreditsAsync(
+        TimelinePlan plan,
+        CancellationToken cancellationToken) {
+        var credits = new List<SceneCredits>();
+
+        foreach (TimelineEntry entry in plan.Entries.Where(entry => entry.VideoPath is not null)) {
+            credits.Add(await SceneCreditsReader.ReadAsync(entry.Name, entry.Scripts, cancellationToken));
+        }
+
+        return credits;
     }
 
     /// <summary>

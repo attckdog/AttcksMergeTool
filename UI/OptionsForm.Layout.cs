@@ -1,4 +1,5 @@
 using AttcksMergeTool.Models;
+using AttcksMergeTool.Services;
 
 namespace AttcksMergeTool.UI;
 
@@ -86,6 +87,7 @@ public sealed partial class OptionsForm
 
     private readonly CheckBox _chkTransitionGaps = NewCheckBox("Add black frames between scenes");
     private readonly CheckBox _chkSkipUnscripted = NewCheckBox("Skip videos with no funscript");
+    private readonly CheckBox _chkCreditsSlides = NewCheckBox("End the video with credits slides");
 
     // --- Application ---
 
@@ -301,6 +303,12 @@ public sealed partial class OptionsForm
         AddHint(grid,
             "A video with no funscript of the same name is left out of the merge. Uncheck to "
             + "merge it anyway, where it plays as an unscripted stretch of the timeline.");
+
+        AddCheckRow(grid, _chkCreditsSlides);
+        AddHint(grid,
+            $"Credits each scene at the end of the video: the creator and performers its funscripts "
+            + $"name, and the performers of any voice clips injected into it. {CreditSlides.ScenesPerSlide} "
+            + $"scenes to a slide, {CreditSlides.SlideDurationMs / 1000.0:0.#} seconds each.");
 
         AddRow(grid, "Video extensions:", _txtVideoExtensions);
         AddHint(grid, "Comma separated. These decide what the input folder scan treats as a video.");
@@ -699,6 +707,7 @@ public sealed partial class OptionsForm
         _toolTip.SetToolTip(_txtVideoExtensions, "Comma separated list of the file extensions treated as input videos, for example .mp4, .mkv.");
 
         _toolTip.SetToolTip(_chkSkipUnscripted, "Leaves a video out of the merge when no funscript shares its name. Each one that is skipped is named in the log. Unchecked, it is merged and plays unscripted.");
+        _toolTip.SetToolTip(_chkCreditsSlides, "Adds slides after the last scene listing who each scene credits. Scenes that credit nobody are left off, and the slides get a Credits chapter of their own.");
 
         _toolTip.SetToolTip(_chkRememberBounds, "Reopens the window at the size and position it was last closed at.");
         _toolTip.SetToolTip(_chkRefreshOnLaunch, "Scans the input folder as soon as the app opens. Turn off if the folder is slow to read.");

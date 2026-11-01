@@ -22,18 +22,24 @@ public static class ChapterBuilder
     /// A transition gap gets no chapter of its own. It extends the one before it instead, so
     /// every chapter starts on its scene's first real frame - seeking to one lands on content
     /// rather than on a second of black. The gap's time is still counted, so the chapters stay
-    /// contiguous and still cover the whole output.
+    /// contiguous and still cover the whole output. The credits slides at the end share one
+    /// chapter of their own.
     /// </remarks>
     public static IReadOnlyList<Chapter> FromSegments(IReadOnlyList<EncodedSegment> segments) {
         var chapters = new List<Chapter>(segments.Count);
         int startMs = 0;
+        bool inCredits = false;
 
         foreach (EncodedSegment segment in segments) {
             if (segment.DurationMs is not > 0) return [];
 
             int endMs = startMs + segment.DurationMs.Value;
 
-            if (segment.IsGap) {
+            if (segment.IsCredits) {
+                // Every slide falls under one chapter, so the credits are a single stop.
+                if (inCredits) chapters[^1] = chapters[^1] with { EndMs = endMs };
+                else chapters.Add(new Chapter(CreditSlides.ChapterName, startMs, endMs));
+            } else if (segment.IsGap) {
                 // A leading gap has no chapter to extend. The merger never emits one, but if
                 // it ever did the black would simply belong to no chapter rather than
                 // displacing the first scene's title onto it.
@@ -43,6 +49,7 @@ public static class ChapterBuilder
             }
 
             startMs = endMs;
+            inCredits = segment.IsCredits;
         }
 
         return chapters;

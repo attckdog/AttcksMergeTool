@@ -17,8 +17,21 @@ namespace AttcksMergeTool.Models;
 /// starting one. <see cref="SourcePath"/> then names the scene it leads into, which is all
 /// that is wanted from it in a log line.
 /// </param>
-public sealed record EncodedSegment(string SourcePath, string SegmentPath, int? DurationMs, bool IsGap = false)
+/// <param name="IsCredits">
+/// True for a credits slide appended after the last scene. Like a gap it occupies real time
+/// without being a scene; unlike one it gets a chapter of its own, shared with the other
+/// slides. <see cref="SourcePath"/> is then the slide's image.
+/// </param>
+public sealed record EncodedSegment(
+    string SourcePath,
+    string SegmentPath,
+    int? DurationMs,
+    bool IsGap = false,
+    bool IsCredits = false)
 {
+    /// <summary>Whether this segment is one of the merged scenes, rather than generated filler.</summary>
+    public bool IsScene => !IsGap && !IsCredits;
+
     /// <summary>The scene this segment came from, which is also its chapter title.</summary>
     public string SceneName => Path.GetFileNameWithoutExtension(SourcePath);
 

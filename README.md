@@ -29,6 +29,9 @@ the last.
   fallback. Several scenes are encoded in parallel.
 - **Metadata kept**: creators, performers, tags and notes from every source script carry
   over into the merged one.
+- **Credits slides**: the video ends with slides crediting each scene: the creator and
+  performers its funscripts name, and the performers of any voice clips injected into it.
+  Four scenes to a slide, 1.5 seconds each, under a **Credits** chapter of their own.
 
 ## Requirements
 
@@ -232,7 +235,7 @@ Open **Options...** to change:
 |---|---|
 | Paths & Tools | Input, temp, output and audio library folders; whether to scan subfolders of the input folder; locations of `ffmpeg` and `ffprobe` if they aren't on your `PATH` |
 | Encoding | NVENC on/off, AV1 or H.264, quality and presets, target resolution (default 1920x1080), frame rate (default 60), number of parallel encodes, audio bitrate/channels/sample rate |
-| Merge | Default output name, transition gaps on/off, maximum axis speed, whether to skip videos without a funscript, which file extensions count as video |
+| Merge | Default output name, transition gaps on/off, maximum axis speed, whether to skip videos without a funscript, credits slides on/off, which file extensions count as video |
 | Application | Remember window size, scan on launch, warn before overwriting an existing output, log font size |
 | Audio Sorting | Sort a voice pack into Voice / Category / Intensity folders (a tool, not a setting) |
 | Credits & License | Version, credits (including every voice pack performer), and the full license text |
@@ -280,7 +283,8 @@ Voice clips come from the [OpenNSFW Voice Pack](https://opennsfw.carrd.co/), use
 performer, along with the pack's attribution rules. If you publish anything made with these
 clips, credit the performers as **VA Pack** with their X handles, for example
 `[Character Moans]: @chiyo1000nights OpenNSFW VoicePack`. Don't use the clips to train AI or
-imitate a performer's voice.
+imitate a performer's voice. The credits slides at the end of a merged video do this for you:
+each scene with injected voices names its performers by X handle as a voice pack.
 
 ## License
 

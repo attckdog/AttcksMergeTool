@@ -152,6 +152,17 @@ public sealed class MergeOptions
     /// </summary>
     public int MaxAxisSpeed { get; init; } = 100;
 
+    /// <summary>
+    /// Close the merged video with credits slides: every scene that credits anyone, with the
+    /// script authors and performers its funscripts name and the voice performers injected
+    /// into it, <see cref="CreditSlides.ScenesPerSlide"/> scenes to a slide.
+    /// </summary>
+    /// <remarks>
+    /// Off here, where the default is what the code did before the option existed, and on in
+    /// <see cref="AppSettings.AddCreditsSlides"/>, which is what the window starts from.
+    /// </remarks>
+    public bool AddCreditsSlides { get; init; }
+
     public string OutputScriptPath => Path.Combine(OutputFolder, OutputName + ".funscript");
     public string OutputVideoPath => Path.Combine(OutputFolder, OutputName + ".mp4");
 
@@ -185,6 +196,7 @@ public sealed class MergeOptions
         IncludeInputSubfolders = settings.IncludeInputSubfolders,
         InsertTransitionGaps = settings.InsertTransitionGaps,
         MaxAxisSpeed = settings.MaxAxisSpeed,
+        AddCreditsSlides = settings.AddCreditsSlides,
         SkipVideosWithoutScripts = settings.SkipVideosWithoutScripts
     };
 

@@ -324,6 +324,7 @@ public sealed partial class OptionsForm : Form
         _txtOutputName.Text = settings.OutputName;
         _chkTransitionGaps.Checked = settings.InsertTransitionGaps;
         _numMaxAxisSpeed.Value = Clamp(_numMaxAxisSpeed, settings.MaxAxisSpeed);
+        _chkCreditsSlides.Checked = settings.AddCreditsSlides;
         _txtVideoExtensions.Text = string.Join(", ", settings.VideoExtensions);
 
         _chkRememberBounds.Checked = settings.RememberWindowBounds;
@@ -367,6 +368,7 @@ public sealed partial class OptionsForm : Form
         settings.OutputName = _txtOutputName.Text;
         settings.InsertTransitionGaps = _chkTransitionGaps.Checked;
         settings.MaxAxisSpeed = (int)_numMaxAxisSpeed.Value;
+        settings.AddCreditsSlides = _chkCreditsSlides.Checked;
         settings.VideoExtensions = [.. _txtVideoExtensions.Text.Split(
             [',', ';', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
 

@@ -26,6 +26,7 @@ public class MergeOptionsTests
             AudioSampleRate = 44100,
             InsertTransitionGaps = false,
             MaxAxisSpeed = 250,
+            AddCreditsSlides = false,
             IncludeInputSubfolders = true,
             VideoExtensions = [".mp4", ".mkv"]
         };
@@ -48,6 +49,7 @@ public class MergeOptionsTests
         Assert.Equal(44100, options.AudioSampleRate);
         Assert.False(options.InsertTransitionGaps);
         Assert.Equal(250, options.MaxAxisSpeed);
+        Assert.False(options.AddCreditsSlides);
         Assert.Equal([".mp4", ".mkv"], options.VideoExtensions);
         Assert.True(options.IncludeInputSubfolders);
     }

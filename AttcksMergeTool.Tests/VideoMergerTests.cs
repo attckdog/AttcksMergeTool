@@ -290,6 +290,45 @@ public class VideoMergerTests
         Assert.True(logger.WarnedAbout("Gone"));
     }
 
+    /// <remarks>
+    /// The slides follow the last scene, numbered on from it, and credit the voice clips each
+    /// scene was actually given - which is only known once its encode has picked them.
+    /// </remarks>
+    [Fact]
+    public async Task Credits_slides_follow_the_scenes_and_credit_the_injected_voices() {
+        using var workspace = new TempWorkspace();
+        MergeOptions options = workspace.Options(nameof(Credits_slides_follow_the_scenes_and_credit_the_injected_voices));
+        var runner = new FakeProcessRunner();
+        AudioLibrary library = VoiceLibrary(workspace, "one.mp3");
+        FakeMediaProbe probe = Probe(60_000, 60_000, 1500)
+            .WithDuration("A.mp4", 60_000)
+            .WithDuration("one.mp3", 3000);
+
+        IReadOnlyList<EncodedSegment> segments = await Merge(workspace, options, runner, probe, ["A.mp4", "B.mp4"],
+            trims: [VoiceFor(workspace, "A.mp4", volume: 100, original: 100)],
+            audio: library,
+            credits: [new SceneCredits("A", [], []), new SceneCredits("B", ["Scripter"], [])]);
+
+        Assert.Equal(3, segments.Count);
+        Assert.True(segments[2].IsCredits);
+        Assert.Equal("0003.mkv", Path.GetFileName(segments[2].SegmentPath));
+        Assert.Contains(runner.Invocations, invocation => invocation.Arguments.Contains("-loop"));
+        Assert.Contains("title=Credits", workspace.ReadText("ffmetadata.txt"));
+    }
+
+    [Fact]
+    public async Task No_slides_are_added_when_nobody_is_credited() {
+        using var workspace = new TempWorkspace();
+        MergeOptions options = workspace.Options(nameof(No_slides_are_added_when_nobody_is_credited));
+        var logger = new FakeJobLogger();
+
+        IReadOnlyList<EncodedSegment> segments = await Merge(workspace, options, new FakeProcessRunner(), Probe(2000), ["A.mp4"],
+            logger: logger, credits: [new SceneCredits("A", [], [])]);
+
+        Assert.Single(segments);
+        Assert.True(logger.WarnedAbout("no credits slides"));
+    }
+
     private static AudioLibrary VoiceLibrary(TempWorkspace workspace, params string[] clips) {
         foreach (string clip in clips) {
             string path = workspace.Path(Path.Combine("Audio", "Pack", clip));
@@ -365,12 +404,13 @@ public class VideoMergerTests
         FunscriptMergeResult? scriptResult = null,
         FakeJobLogger? logger = null,
         IReadOnlyList<VideoSegmentSettings>? trims = null,
-        AudioLibrary? audio = null) {
+        AudioLibrary? audio = null,
+        IReadOnlyList<SceneCredits>? credits = null) {
         List<string> videos = [.. videoNames.Select(workspace.WriteVideo)];
 
         var merger = new VideoMerger(
             logger ?? new FakeJobLogger(), options, trims is null ? TrimLookup.Empty : new TrimLookup(trims), runner, probe, audio);
 
-        return await merger.MergeAsync(videos, scriptResult);
+        return await merger.MergeAsync(videos, scriptResult, credits);
     }
 }

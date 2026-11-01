@@ -1,4 +1,6 @@
-﻿using AttcksMergeTool.Models;
+﻿using System.Collections.Concurrent;
+
+using AttcksMergeTool.Models;
 
 namespace AttcksMergeTool.Services;
 
@@ -23,6 +25,13 @@ public sealed class VideoMerger
     private readonly IMediaProbe _probe;
     private readonly AudioLibrary _audio;
 
+    /// <summary>
+    /// Who each scene's injected voice clips are credited to, keyed by source video. Filled in
+    /// by the parallel encodes and read once they have all finished, for the credits slides.
+    /// </summary>
+    private readonly ConcurrentDictionary<string, IReadOnlyList<VoiceClipCredit>> _voiceCredits =
+        new(StringComparer.OrdinalIgnoreCase);
+
     /// <param name="audio">
     /// Where voice clips are drawn from for videos that inject them. Omitted, nothing is injected.
     /// </param>
@@ -45,6 +54,10 @@ public sealed class VideoMerger
     /// The script merge, used only as the fallback source of chapter boundaries when a
     /// segment cannot be measured. Null for a video-only run.
     /// </param>
+    /// <param name="credits">
+    /// What each video's scripts credit, in the same order as <paramref name="videoFiles"/>, to
+    /// close the video with credits slides. Null to add none.
+    /// </param>
     /// <returns>
     /// The measured segments, in concat order. They are what the caller retimes the merged
     /// script against, so the script's scene starts land exactly on the video's.
@@ -52,17 +65,25 @@ public sealed class VideoMerger
     public async Task<IReadOnlyList<EncodedSegment>> MergeAsync(
         IReadOnlyList<string> videoFiles,
         FunscriptMergeResult? scriptResult = null,
+        IReadOnlyList<SceneCredits>? credits = null,
         IProgress<MergeProgress>? progress = null,
         CancellationToken cancellationToken = default) {
         _logger.LogSection($" Step 2: Merging Videos (Parallel x{_options.MaxParallelEncodes})", leadingBlankLine: true);
 
         PrepareWorkspace();
+        _voiceCredits.Clear();
 
         IReadOnlyList<EncodedSegment> segments;
 
         try {
             segments = await EncodeSegmentsAsync(
                 PlanJobs(videoFiles, scriptResult), progress, cancellationToken);
+
+            // After the scenes rather than alongside them, because the slides credit the voice
+            // clips, and which clips a scene gets is only decided as it encodes.
+            if (credits is not null) {
+                segments = [.. segments, .. await EncodeCreditsAsync(videoFiles, credits, segments.Count, progress, cancellationToken)];
+            }
 
             // Chapters sit between the two phases because they describe the segments the
             // concat is about to join, and the concat is what consumes the file they go in.
@@ -246,6 +267,9 @@ public sealed class VideoMerger
             _logger.Log($"    {placement.StartMs / 1000.0,7:0.0}s  {Path.GetRelativePath(_audio.RootPath, placement.Path)}");
         }
 
+        _voiceCredits[sourcePath] = [.. placements.Select(placement =>
+            VoiceCreditResolver.Resolve(Path.GetRelativePath(_audio.RootPath, placement.Path)))];
+
         var tracks = new List<string>();
 
         foreach (VoicePlacement[] chunk in placements.Chunk(FFmpegArguments.MaxClipsPerVoiceTrack)) {
@@ -258,6 +282,76 @@ public sealed class VideoMerger
         }
 
         return new VoiceMix(tracks, injection.VoiceVolumePercent, injection.OriginalVolumePercent);
+    }
+
+    /// <summary>
+    /// Draws the credits slides and encodes each one into a segment that follows the scenes,
+    /// returning them in order. Empty when no scene credits anyone.
+    /// </summary>
+    /// <param name="firstIndex">How many segments precede the slides, which is where their numbering starts.</param>
+    private async Task<IReadOnlyList<EncodedSegment>> EncodeCreditsAsync(
+        IReadOnlyList<string> videoFiles,
+        IReadOnlyList<SceneCredits> credits,
+        int firstIndex,
+        IProgress<MergeProgress>? progress,
+        CancellationToken cancellationToken) {
+        if (credits.Count != videoFiles.Count) {
+            _logger.Log(
+                $"Credits were read for {credits.Count} scenes but the video is being built from "
+                + $"{videoFiles.Count}, so no credits slides were added.",
+                LogLevel.Warning);
+
+            return [];
+        }
+
+        List<SceneCredits> scenes = [.. credits.Select((scene, index) =>
+            _voiceCredits.TryGetValue(videoFiles[index], out IReadOnlyList<VoiceClipCredit>? voices)
+                ? scene with { Voices = voices }
+                : scene)];
+
+        IReadOnlyList<SceneCredits[]> slides = CreditSlides.Paginate(scenes);
+
+        if (slides.Count == 0) {
+            _logger.Log(
+                "No scene credits anyone - no script names a creator or performer, and no voice "
+                + "clips were injected - so no credits slides were added.",
+                LogLevel.Warning);
+
+            return [];
+        }
+
+        _logger.Log($"{Environment.NewLine}Generating {slides.Count} credits slide{(slides.Count == 1 ? "" : "s")}...", LogLevel.Heading);
+
+        System.Drawing.Size frame = CreditSlides.FrameSize(_options.TargetResolution);
+        var segments = new EncodedSegment[slides.Count];
+        int completed = 0;
+
+        progress?.Report(new MergeProgress(0, slides.Count));
+
+        var parallelOptions = new ParallelOptions {
+            MaxDegreeOfParallelism = _options.MaxParallelEncodes,
+            CancellationToken = cancellationToken
+        };
+
+        await Parallel.ForEachAsync(Enumerable.Range(0, slides.Count), parallelOptions, async (slide, token) => {
+            string imagePath = Path.Combine(_options.TempFolder, $"credits{slide + 1:D3}.png");
+            string segmentPath = Path.Combine(
+                _options.TempFolder, $"{firstIndex + slide + 1:D4}{FFmpegArguments.TempSegmentExtension(_options.UseAv1)}");
+
+            CreditSlides.Render(slides[slide], slide + 1, slides.Count, frame, imagePath);
+
+            await _runner.RunAsync(
+                _options.FfmpegPath,
+                FFmpegArguments.BuildStillSegment(imagePath, segmentPath, CreditSlides.SlideDurationMs, _options),
+                token);
+
+            int? durationMs = await _probe.GetDurationMsAsync(segmentPath, token);
+            segments[slide] = new EncodedSegment(imagePath, segmentPath, durationMs, IsCredits: true);
+
+            progress?.Report(new MergeProgress(Interlocked.Increment(ref completed), slides.Count));
+        });
+
+        return segments;
     }
 
     /// <summary>

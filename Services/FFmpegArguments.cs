@@ -51,10 +51,7 @@ public static class FFmpegArguments
 
         inputArgs.AddRange(encoder.HardwareDecodeArgs);
 
-        // Letterbox rather than crop, so every segment shares one frame size.
-        string videoFilter =
-            $"scale={options.TargetResolution}:force_original_aspect_ratio=decrease," +
-            $"pad={options.TargetResolution}:(ow-iw)/2:(oh-ih)/2";
+        string videoFilter = Letterbox(options);
 
         var args = new List<string> { "-hide_banner", "-loglevel", "error" };
         args.AddRange(inputArgs);
@@ -229,6 +226,50 @@ public static class FFmpegArguments
 
         return args;
     }
+
+    /// <summary>
+    /// Shows the still image at <paramref name="imagePath"/> for <paramref name="durationMs"/>
+    /// with silent audio, as a segment interchangeable with the ones <see cref="BuildEncode"/>
+    /// produces. This is how a credits slide is put on the timeline.
+    /// </summary>
+    /// <remarks>
+    /// The same contract as <see cref="BuildBlackSegment"/>: the concat is a stream copy, so the
+    /// encoder, frame rate, frame size and audio layout all have to match the real segments.
+    /// The image is looped at the output frame rate and converted to 4:2:0, which is what every
+    /// other segment carries - a PNG decodes as RGB, and the encoders would otherwise keep that.
+    /// </remarks>
+    public static List<string> BuildStillSegment(
+        string imagePath,
+        string segmentPath,
+        int durationMs,
+        MergeOptions options) {
+        Encoder encoder = EncoderFor(options);
+
+        string seconds = (durationMs / 1000.0).ToString("0.###", CultureInfo.InvariantCulture);
+
+        var args = new List<string> { "-hide_banner", "-loglevel", "error" };
+
+        args.AddRange([
+            "-loop", "1",
+            "-framerate", Number(options.TargetFps),
+            "-i", imagePath,
+            "-f", "lavfi",
+            "-i", Silence(options)
+        ]);
+
+        // Both inputs are endless, as with a black segment, so the length is imposed on the output.
+        args.AddRange(["-t", seconds, "-vf", $"{Letterbox(options)},format=yuv420p"]);
+
+        args.AddRange(encoder.VideoArgs);
+        args.AddRange(OutputArgs(encoder, segmentPath, options, "aresample=async=1"));
+
+        return args;
+    }
+
+    /// <summary>Letterbox rather than crop, so every segment shares one frame size.</summary>
+    private static string Letterbox(MergeOptions options) =>
+        $"scale={options.TargetResolution}:force_original_aspect_ratio=decrease,"
+        + $"pad={options.TargetResolution}:(ow-iw)/2:(oh-ih)/2";
 
     /// <summary>Endless silence in the output's audio layout.</summary>
     private static string Silence(MergeOptions options) =>

@@ -70,4 +70,13 @@ public static class VoicePackCredits
         new("LeHornySFX3D"),
         new("evilzorak", "EvilZorak")
     ];
+
+    /// <summary>
+    /// The performer a pack folder or file prefix names, matched on handle or name and ignoring
+    /// case, or <c>null</c> when it is nobody in the pack.
+    /// </summary>
+    public static VoiceCredit? FindPerformer(string name) =>
+        Female.Concat(Male).FirstOrDefault(credit =>
+            string.Equals(credit.Handle, name, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(credit.Name, name, StringComparison.OrdinalIgnoreCase));
 }
