@@ -83,3 +83,15 @@ The Vox After Hours clips are a demo of the full pack, published by Wet Hot SFX 
   license them under the LGPL or GPL, depending on the build.
 - **.NET and Windows Forms** (<https://dotnet.microsoft.com/>): by Microsoft and the .NET
   Foundation, under the MIT License.
+- **MultiFunPlayer** (<https://github.com/Yoooi0/MultiFunPlayer>): by Yoooi, under the MIT
+  License. The player's motion pattern shapes (sine, triangle, saw, square, double and sharp
+  bounce) are adapted from it, and its design inspired the player's motion generators,
+  auto-home and per-axis shaping.
+
+## Software
+
+The player plays video with [VLC](https://www.videolan.org/) through
+[libVLC](https://www.videolan.org/vlc/libvlc.html) and
+[LibVLCSharp](https://code.videolan.org/videolan/LibVLCSharp), by VideoLAN, licensed under the
+[GNU LGPL 2.1](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html). Its files ship unmodified
+in the `libvlc` folder beside the app.

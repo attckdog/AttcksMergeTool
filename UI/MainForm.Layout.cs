@@ -17,6 +17,8 @@ public sealed partial class MainForm
     private readonly Button _btnOpenInput = new() { Text = "Open Input Folder", ForeColor = Color.White, FlatStyle = FlatStyle.Flat, AutoSize = true, Margin = new Padding(5, 3, 5, 0) };
     private readonly Button _btnOpenOutput = new() { Text = "Open Export Folder", ForeColor = Color.White, FlatStyle = FlatStyle.Flat, AutoSize = true, Margin = new Padding(5, 3, 5, 0) };
     private readonly Button _btnOptions = new() { Text = "Options...", ForeColor = Color.White, FlatStyle = FlatStyle.Flat, AutoSize = true, Margin = new Padding(5, 3, 5, 0) };
+    private readonly Button _btnTools = new() { Text = "Tools...", ForeColor = Color.White, FlatStyle = FlatStyle.Flat, AutoSize = true, Margin = new Padding(5, 3, 5, 0) };
+    private readonly Button _btnPlayer = new() { Text = "Player...", ForeColor = Color.White, FlatStyle = FlatStyle.Flat, AutoSize = true, Margin = new Padding(5, 3, 5, 0) };
 
     /// <summary>
     /// Splits the log from the side panel. The side panel is the fixed half, so widening the
@@ -28,6 +30,22 @@ public sealed partial class MainForm
         FixedPanel = FixedPanel.Panel2,
         SplitterWidth = 6
     };
+
+    /// <summary>
+    /// Splits the left half into the script viewer above and the log below. The viewer is
+    /// collapsed until a video is selected, and is the fixed half, so a taller window gives
+    /// the extra room to the log.
+    /// </summary>
+    private readonly SplitContainer _logSplit = new() {
+        Dock = DockStyle.Fill,
+        Orientation = Orientation.Horizontal,
+        FixedPanel = FixedPanel.Panel1,
+        SplitterWidth = 6,
+        Panel1Collapsed = true
+    };
+
+    /// <summary>The selected video's axes. It follows the selection, so it offers no Open button.</summary>
+    private readonly ScriptViewerPanel _scriptViewer = new(allowBrowsing: false);
 
     // Side panel: video list, merge order and trim settings
     private readonly ListView _lstVideos = new DoubleBufferedListView {
@@ -46,6 +64,7 @@ public sealed partial class MainForm
     // of Enable and Disable the row it was opened on needs.
     private readonly ContextMenuStrip _videoMenu = new() { ShowImageMargin = false };
     private readonly ToolStripMenuItem _mnuPreview = new("Preview");
+    private readonly ToolStripMenuItem _mnuViewScript = new("View Script");
     private readonly ToolStripMenuItem _mnuCopyName = new("Copy Name");
     private readonly ToolStripMenuItem _mnuShowInFolder = new("Show in Folder");
     private readonly ToolStripMenuItem _mnuToggleEnabled = new("Disable");
@@ -143,6 +162,8 @@ public sealed partial class MainForm
         _btnOpenInput.BackColor = Theme.SecondaryAction;
         _btnOpenOutput.BackColor = Theme.SecondaryAction;
         _btnOptions.BackColor = Theme.SecondaryAction;
+        _btnTools.BackColor = Theme.SecondaryAction;
+        _btnPlayer.BackColor = Theme.SecondaryAction;
 
         foreach (Button button in OrderButtons) button.BackColor = Theme.SecondaryAction;
 
@@ -152,6 +173,8 @@ public sealed partial class MainForm
         _btnOpenInput.Click += (_, _) => OpenFolder(InputFolder, "Input folder");
         _btnOpenOutput.Click += (_, _) => OpenFolder(OutputFolder, "Export folder");
         _btnOptions.Click += BtnOptions_Click;
+        _btnTools.Click += BtnTools_Click;
+        _btnPlayer.Click += BtnPlayer_Click;
 
         BuildVideoColumns();
         BuildVideoMenu();
@@ -170,8 +193,18 @@ public sealed partial class MainForm
         _split.Panel2.BackColor = Theme.SidePanel;
 
         // Dock order matters: fill first, then edges from innermost outward.
-        _split.Panel1.Controls.Add(_txtLog);
-        _split.Panel1.Controls.Add(_progressBar);
+        _logSplit.BackColor = Theme.Toolbar;
+        _logSplit.Panel1.BackColor = Theme.Window;
+        _logSplit.Panel2.BackColor = Theme.Window;
+        _logSplit.Panel1.Padding = new Padding(8, 8, 8, 4);
+        _logSplit.SplitterMoved += (_, _) => {
+            if (!_logSplit.Panel1Collapsed && !_applyingViewerHeight) _settings.ScriptViewerHeight = _logSplit.SplitterDistance;
+        };
+
+        _logSplit.Panel1.Controls.Add(_scriptViewer);
+        _logSplit.Panel2.Controls.Add(_txtLog);
+        _logSplit.Panel2.Controls.Add(_progressBar);
+        _split.Panel1.Controls.Add(_logSplit);
         _split.Panel2.Controls.Add(BuildSidePanel());
 
         Controls.Add(_split);
@@ -214,6 +247,8 @@ public sealed partial class MainForm
         panel.Controls.Add(_btnOpenInput);
         panel.Controls.Add(_btnOpenOutput);
         panel.Controls.Add(_btnOptions);
+        panel.Controls.Add(_btnTools);
+        panel.Controls.Add(_btnPlayer);
 
         return panel;
     }
@@ -326,11 +361,12 @@ public sealed partial class MainForm
         _videoMenu.ForeColor = Theme.Text;
 
         _videoMenu.Items.AddRange([
-            _mnuPreview, _mnuCopyName, _mnuShowInFolder, new ToolStripSeparator(), _mnuToggleEnabled
+            _mnuPreview, _mnuViewScript, _mnuCopyName, _mnuShowInFolder, new ToolStripSeparator(), _mnuToggleEnabled
         ]);
 
         _videoMenu.Opening += VideoMenu_Opening;
         _mnuPreview.Click += (_, _) => WithMenuVideo(PreviewVideo);
+        _mnuViewScript.Click += (_, _) => WithMenuVideo(ViewScript);
         _mnuCopyName.Click += (_, _) => WithMenuVideo(CopyVideoName);
         _mnuShowInFolder.Click += (_, _) => WithMenuVideo(ShowVideoInFolder);
         _mnuToggleEnabled.Click += (_, _) => WithMenuVideo(ToggleVideoEnabled);
@@ -590,6 +626,8 @@ public sealed partial class MainForm
         _toolTip.SetToolTip(_btnOpenInput, "Opens the folder that is scanned for source videos and funscripts in Explorer.");
         _toolTip.SetToolTip(_btnOpenOutput, "Opens the folder the merged video and funscript are written to in Explorer.");
         _toolTip.SetToolTip(_btnOptions, "Folders, ffmpeg and ffprobe paths, encoding quality and everything else that is remembered between launches.");
+        _toolTip.SetToolTip(_btnTools, "Helpers for organising files, such as sorting a folder of videos by whether they have a multi-axis funscript.");
+        _toolTip.SetToolTip(_btnPlayer, "Plays videos from your folders with their funscripts, and drives a connected TCode device such as the SR6 in time with them.");
 
         _toolTip.SetToolTip(_lstVideos, "The merge order, top to bottom. Select a video here to reorder it or configure its trim settings; right-click it to preview or disable it. Drag the divider on the left to resize this panel.");
 

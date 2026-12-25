@@ -227,6 +227,194 @@ These axis names are recognised and mapped to their standard codes:
 
 Any other axis name is passed through unchanged.
 
+## Tools
+
+Open **Tools...** in the toolbar for helpers that organise files rather than merge them.
+
+### Sort Videos by Script
+
+Moves each video in a folder into a new folder by the scripting it has:
+
+| Folder (default) | Videos that have |
+|---|---|
+| `Multi-Axis` | a per-axis file such as `Scene.twist.funscript`, or axes embedded in the main script. Only movement axes count (surge, sway, twist, roll, pitch). Other versions of a script, such as `Scene.easy.funscript`, and vibration or valve tracks don't |
+| `Single-Axis` | only a main `Scene.funscript` |
+| `No Script` | no funscript of their name anywhere searched |
+
+1. Pick the **Video folder**. It starts on the Input folder.
+2. **Add...** every folder that holds funscripts. Scripts beside the videos are always
+   found, and subfolders of each script folder are searched unless you turn that off.
+3. Rename the folders if you like. They're made inside the video folder unless you give a
+   full path. Leave one blank to leave those videos where they are, or give two the same
+   name to put both groups together.
+4. **Preview** shows where every video would go and which axes were found. **Sort Videos**
+   moves them.
+
+Funscripts beside a video move with it so the pair stays together. Scripts in the other
+folders are only read. A video whose name is already taken in its new folder stays where
+it is. Every move is recorded in `_video_sort_manifest.csv` in the video folder, so it can
+be undone. Tick **Include subfolders** to check the already-sorted folders again; a video
+whose multi-axis script has turned up since then moves across. The tool remembers its
+folders between launches.
+
+### Fix Script Names
+
+A script is matched to a video only when the names are exactly the same. This tool finds
+videos with no script whose name is close to a script that belongs to no video, and renames
+the script to match. It catches cases like these:
+
+| Video | Script | Match |
+|---|---|---|
+| `Fluorite – Caught You Staring` | `Fluorite - Caught You Staring` | Punctuation only (here, a dash) |
+| `Cyberpunk Drive_1080p60FPS_FLAT` | `Cyberpunk Drive` | Tags only: resolution, frame rate, `AV1`, `remuxed`, `- 副本` and so on |
+| `Lucy Cosplay JOI` | `Lucy Cosplay JOI DEMO` | Longer: one name has extra words on the end |
+| `OOPS! stepsister ...` | `DickForLily - OOPS! stepsister ...` | Similar: most of the words are the same |
+
+1. The **Video folders** and **Funscript folders** start as the player's. Add anything to
+   leave out to **Skip folders**, such as a folder of videos waiting to be scripted.
+2. Click **Find Matches**. Nothing is changed yet.
+3. Matches that differ only by punctuation or tags are checked for you. Looser ones are
+   listed unchecked for you to decide. When two scripts fit equally well, both are shown and
+   neither is checked. Point at a row to see the full paths and the new names.
+4. Click **Rename Checked**.
+
+The script's per-axis files, such as `Scene.roll.funscript`, are renamed with it, so a
+multi-axis script stays complete. If a new name turns out to be taken, that script and its
+axis files are all left as they were. Videos are never renamed.
+
+Sometimes the script already belongs to another video that differs only by tags, such as a
+second encode in another folder. Then the script is **copied** instead, so both videos have
+it. Every rename and copy is written to `script-renames.csv` beside the app, so it can be
+undone by hand.
+
+### Script Viewer
+
+Shows every axis of a scene, one row each: a speed heatmap along the top, the stroke
+waveform beneath it coloured by speed, and each axis's action count, maximum speed and
+average speed (in position units per second, pauses left out). Grey is idle, teal and green
+are slow, yellow to red are fast. Hover a row to read the time and position under the pointer.
+
+Click **Open...** or drop a file onto the viewer. Any file of the scene will do - the video,
+its main funscript or one of its per-axis files - and the rest are found beside it.
+
+In the main window, selecting a video in the list shows its script above the log. Drag
+the bar between them to resize it; the height is remembered. Right-click a video and choose
+**View Script** to open the viewer in a window of its own instead.
+
+## Player
+
+Click **Player...** in the toolbar to watch videos with their funscripts, and to drive a
+TCode device such as the SR6 in time with them.
+
+1. Open **Settings...** in the player and add your **video folders** and **funscript
+   folders**. There can be any number of each, anywhere. A script belongs to a video by name,
+   just as for a merge, and scripts beside the videos are always found. Subfolders are
+   searched unless you turn that off.
+2. Double-click a video, or select it and press Enter. Its axes show under the picture with
+   a playhead; click the rows to jump there. Untick **Show script** to hide them. When a
+   video ends, the next one in the list starts.
+3. To use a device, choose its **COM port** in Settings, then click **Connect Device**.
+   Positions are sent as TCode over USB serial while the video plays. Pausing holds the
+   device where it is; Stop, Home and Disconnect move every axis to the middle of its range.
+
+### How a video finds its script
+
+A script belongs to a video with the same name, wherever each one is. When several videos
+share a name, each one uses its own scripts first. This handles packs that put variants of
+one scene in sibling folders, each with its own script:
+
+1. Scripts beside the video. If there are any, scripts beside another same-named video are
+   never used, not even for an axis this variant lacks.
+2. Scripts in the funscript folders.
+3. Scripts beside another video of the same name. This is so a copy, for example one in a
+   Favorites folder, still finds its script.
+
+A video counts as multi-axis only if it has a movement axis besides the stroke. For names
+that are close but not the same, use **Tools > Fix Script Names**.
+
+### Large libraries
+
+The player saves what it found in `player-library.json`, so the list appears as soon as the
+player opens instead of after a full scan. Then it checks in the background for changes. It
+reads only each folder's date and lists again only the folders where files were added,
+removed or renamed. When nothing changed, the toolbar says *Library is up to date*. You can
+turn the check off in Settings.
+
+**Rescan** lists every folder again. Use it if a change was missed, for example when a
+script was saved over in place, or on a FAT32 or exFAT drive, which may not update folder
+dates.
+
+### Finding videos
+
+The list shows each video's **Length** and how many **Axes** its script has. Both are read
+in the background after a scan and remembered in `player-cache.json`, so later scans are
+quick. Click a column header to sort by it, and click it again to reverse. Right-click a
+video to sort by date modified or show it in its folder.
+
+Above the list you can narrow it down by:
+
+- **Name**: every word you type must appear in the name.
+- **Script**: any script, multi-axis, single-axis or no script.
+- **Flags**: favorites, flagged for delete, not flagged for delete, or unflagged.
+- **Length**: the shortest and longest length in minutes. Set 0 for no limit.
+
+**Clear** resets them all. The player remembers the filter and sort between sessions.
+
+### Favorites and deleting
+
+Press **L** to mark the playing video as a favorite (★). Press **Delete** to flag it for
+delete (✕). When nothing is playing, these act on the selected video, and pressing the key
+again removes the flag. **Delete Flagged...** lists the flagged videos, then sends them to the
+Recycle Bin together with any funscripts in the same folder. Scripts in your separate
+funscript folders are not touched.
+
+### Keys
+
+Press **F1**, or click **Keys**, to see this list in the player. Each key's effect is shown
+briefly over the picture.
+
+| Key | Action |
+|---|---|
+| Space, K | Play / pause |
+| S | Stop |
+| Left / Right | Back / forward 5 seconds |
+| Shift + Left / Right | 1 second |
+| Ctrl + Left / Right | 30 seconds |
+| Home / End | Start / last 5 seconds |
+| 0-9 | Jump to 0%-90% |
+| N, Page Down / P, Page Up | Next / previous video |
+| Up / Down | Volume |
+| M | Mute |
+| [ / ] / = | Slower / faster / normal speed |
+| F, F11 | Fullscreen |
+| Escape | Leave fullscreen, or give the keys back from the list or search box |
+| C | Show / hide the script |
+| , / . | Script offset -25 / +25 ms |
+| Ctrl + D | Connect / disconnect the device |
+| H | Home the device |
+| L | Favorite |
+| Delete | Flag for delete |
+| Ctrl + F | Search names |
+
+When the list has focus, the arrow keys, Page Up, Page Down, Home, End and Enter move
+through it as usual. When the search box has focus, the keys type into it.
+
+Device settings:
+
+| Setting | What it does |
+|---|---|
+| Baud rate | 115200 for the SR6 unless you changed its firmware |
+| Raise DTR/RTS | Leave off. On many ESP32 boards, the SR6's included, it restarts the board |
+| Updates per second | How often positions are sent (default 60) |
+| Script offset | Positive sends positions earlier, to make up for a device that lags the picture |
+| Axes | Untick an axis to leave it alone; Min and Max limit how much of its travel a script uses |
+
+After a start, a seek or a resume, the device is given 0.6 seconds to reach the script
+rather than being asked to jump there at once.
+
+The player uses [VLC](https://www.videolan.org/) to play video, so it plays anything VLC
+does. VLC's files sit in the `libvlc` folder next to the app, so keep that folder with it.
+
 ## Options
 
 Open **Options...** to change:
