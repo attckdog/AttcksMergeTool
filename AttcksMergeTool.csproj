@@ -37,5 +37,32 @@
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </None>
   </ItemGroup>
+  <!-- The player's video engine. A release targets one architecture, so only its copy of VLC
+       ships; a debug build with no runtime identifier keeps them all. Decided in a target
+       because the publish profile, which sets the identifier, is read after this file, and
+       its "Any CPU" platform matches none of the package's own checks. -->
+  <Target Name="PickVlcArchitecture" BeforeTargets="CollectVlcFilesToCopyWindows" Condition="'$(RuntimeIdentifier)' != ''">
+    <PropertyGroup>
+      <VlcWindowsX86Enabled>$([System.String]::Copy('$(RuntimeIdentifier)').EndsWith('-x86'))</VlcWindowsX86Enabled>
+      <VlcWindowsX64Enabled>$([System.String]::Copy('$(RuntimeIdentifier)').EndsWith('-x64'))</VlcWindowsX64Enabled>
+      <VlcWindowsArm64Enabled>$([System.String]::Copy('$(RuntimeIdentifier)').EndsWith('-arm64'))</VlcWindowsArm64Enabled>
+    </PropertyGroup>
+  </Target>
+
+  <!-- VLC loads its plugins from a folder on disk, so its files sit beside the exe rather than
+       inside the single-file bundle. They are only known once publishing has listed its files. -->
+  <Target Name="KeepVlcOutOfSingleFile" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').StartsWith('libvlc'))">
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <PackageReference Include="LibVLCSharp.WinForms" Version="3.10.2" />
+    <PackageReference Include="System.IO.Ports" Version="10.0.16" />
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
+  </ItemGroup>
 
 </Project>

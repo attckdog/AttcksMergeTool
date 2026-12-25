@@ -400,6 +400,11 @@ public sealed partial class MainForm : Form
             .Build(InputFolder, _settings.VideoExtensions, InputScan)
             .ToDictionary(scene => scene.Name, StringComparer.OrdinalIgnoreCase);
 
+        // The viewer reads from the same index, so a refresh shows the scene as it now is.
+        _scenes = scenes;
+        _viewerVideoPath = null;
+        ScheduleScriptViewerUpdate();
+
         var probe = new FFprobe(ProcessRunner.Default, MergeOptions.FromSettings(_settings).FfprobePath);
 
         _detailScan = new CancellationTokenSource();
@@ -575,6 +580,30 @@ public sealed partial class MainForm : Form
             $"Could not preview '{RowLabel(video)}'");
     }
 
+    /// <summary>
+    /// Opens the scene's axes in the script viewer, in a window of its own so it can stay open
+    /// beside the list. The scene is found the way the merge finds it, so what is shown is what
+    /// would be merged.
+    /// </summary>
+    private async void ViewScript(VideoSegmentSettings video) {
+        string name = Path.GetFileNameWithoutExtension(video.FilePath);
+
+        SceneScripts? scene = SceneScriptIndex
+            .Build(InputFolder, _settings.VideoExtensions, InputScan)
+            .FirstOrDefault(candidate => string.Equals(candidate.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        if (scene is null) {
+            _logger.Log($"'{RowLabel(video)}' has no funscript to view.", LogLevel.Warning);
+            return;
+        }
+
+        var viewer = new ScriptViewerForm { Text = $"Script Viewer - {name}" };
+        viewer.FormClosed += (_, _) => viewer.Dispose();
+        viewer.Show(this);
+
+        await viewer.Viewer.ShowAsync(scene);
+    }
+
     /// <summary>Opens the video's folder in Explorer with the file already highlighted.</summary>
     private void ShowVideoInFolder(VideoSegmentSettings video) {
         if (!VideoStillExists(video)) return;
@@ -627,9 +656,80 @@ public sealed partial class MainForm : Form
             : $"Disabled {RowLabel(video)}. It and its funscripts will be left out of the merge.");
     }
 
+    // --- Script viewer ---
+
+    /// <summary>The scenes the last scan found, keyed by name; null before the first scan.</summary>
+    private Dictionary<string, SceneScripts>? _scenes;
+
+    /// <summary>The video the viewer is showing, so reselecting it does not reread its scripts.</summary>
+    private string? _viewerVideoPath;
+
+    private bool _viewerUpdatePending;
+
+    /// <summary>Set while the viewer's height is being applied, so that is not saved as the user's choice.</summary>
+    private bool _applyingViewerHeight;
+
+    /// <summary>
+    /// Brings the viewer in line with the selection once the current message is handled.
+    /// Deferred because changing rows raises the selection event twice - once with nothing
+    /// selected - and acting on the first would collapse the viewer only to reopen it.
+    /// </summary>
+    private void ScheduleScriptViewerUpdate() {
+        if (_viewerUpdatePending || !IsHandleCreated) return;
+
+        _viewerUpdatePending = true;
+        BeginInvoke(UpdateScriptViewer);
+    }
+
+    private void UpdateScriptViewer() {
+        _viewerUpdatePending = false;
+
+        if (SelectedVideo is not { } video) {
+            _logSplit.Panel1Collapsed = true;
+            _viewerVideoPath = null;
+            return;
+        }
+
+        ExpandScriptViewer();
+
+        if (string.Equals(_viewerVideoPath, video.FilePath, StringComparison.OrdinalIgnoreCase)) return;
+        _viewerVideoPath = video.FilePath;
+
+        _scenes ??= SceneScriptIndex
+            .Build(InputFolder, _settings.VideoExtensions, InputScan)
+            .ToDictionary(scene => scene.Name, StringComparer.OrdinalIgnoreCase);
+
+        if (_scenes.GetValueOrDefault(Path.GetFileNameWithoutExtension(video.FilePath)) is { } scene) {
+            _ = _scriptViewer.ShowAsync(scene);
+        } else {
+            _scriptViewer.ShowMessage($"{video.FileName} has no funscript.", video.FilePath);
+        }
+    }
+
+    /// <summary>Opens the viewer at the height it was last left at, as far as the window allows.</summary>
+    private void ExpandScriptViewer() {
+        if (!_logSplit.Panel1Collapsed) return;
+
+        _logSplit.Panel1Collapsed = false;
+
+        // Leave the log at least a few lines, whatever height was saved.
+        int maximum = _logSplit.Height - _logSplit.SplitterWidth - 120;
+        if (maximum < AppSettings.MinScriptViewerHeight) return;
+
+        _applyingViewerHeight = true;
+
+        try {
+            _logSplit.SplitterDistance = Math.Clamp(_settings.ScriptViewerHeight, AppSettings.MinScriptViewerHeight, maximum);
+        } finally {
+            _applyingViewerHeight = false;
+        }
+    }
+
     // --- Event handlers ---
 
     private void LstVideos_SelectedIndexChanged(object? sender, EventArgs e) {
+        ScheduleScriptViewerUpdate();
+
         if (SelectedVideo is not { } settings) return;
 
         _chkEnableTrim.Checked = settings.UseTrim;
@@ -874,6 +974,40 @@ public sealed partial class MainForm : Form
         }
     }
 
+    /// <summary>The open player, if any. One at a time: two would fight over the device's port.</summary>
+    private PlayerForm? _playerWindow;
+
+    private void BtnPlayer_Click(object? sender, EventArgs e) {
+        if (_playerWindow is { IsDisposed: false } open) {
+            if (open.WindowState == FormWindowState.Minimized) open.WindowState = FormWindowState.Normal;
+            open.Activate();
+            return;
+        }
+
+        try {
+            _playerWindow = new PlayerForm(() => _settings, SaveSettings);
+        } catch (Exception ex) when (ex is LibVLCSharp.Shared.VLCException or DllNotFoundException or BadImageFormatException) {
+            _logger.Log($"The player could not start its video engine: {ex.Message}", LogLevel.Error);
+            return;
+        }
+
+        // Windows Forms disposes a window shown this way as it closes.
+        _playerWindow.FormClosed += (_, _) => _playerWindow = null;
+
+        _playerWindow.Show();
+    }
+
+    private void BtnTools_Click(object? sender, EventArgs e) {
+        using var dialog = new ToolsForm(_settings);
+        dialog.ShowDialog(this);
+
+        // The tools remember what they were last set up with.
+        SaveSettings();
+
+        // A tool may have moved videos into or out of the input folder.
+        if (dialog.MovedFiles) LoadInputFiles();
+    }
+
     private static bool ScansTheSameFiles(AppSettings before, AppSettings after) =>
         string.Equals(before.InputFolder, after.InputFolder, StringComparison.OrdinalIgnoreCase)
         && before.IncludeInputSubfolders == after.IncludeInputSubfolders
@@ -976,6 +1110,9 @@ public sealed partial class MainForm : Form
         // Editing paths mid-job would leave the running snapshot pointing at the old ones,
         // and the log reporting folders the job is not using.
         _btnOptions.Enabled = !running;
+
+        // A tool can move the very files the job is reading.
+        _btnTools.Enabled = !running;
     }
 
     // --- Settings plumbing ---

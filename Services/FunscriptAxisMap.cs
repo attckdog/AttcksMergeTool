@@ -18,6 +18,24 @@ public static class FunscriptAxisMap
     };
 
     /// <summary>
+    /// Whether <paramref name="name"/>, an axis alias or code, is a movement axis other than
+    /// the main stroke: surge, sway, twist, roll, pitch, or another L or R channel.
+    /// </summary>
+    /// <remarks>
+    /// This is what makes a script multi-axis. Files such as <c>Scene.easy.funscript</c> or
+    /// <c>Scene.handy.funscript</c> are other versions of the main script, and vibration,
+    /// valve and suction tracks move nothing on a stroker such as the SR6.
+    /// </remarks>
+    public static bool IsExtraMotionAxis(string? name) {
+        string code = Resolve(name, name);
+
+        return code.Length == 2
+               && char.ToUpperInvariant(code[0]) is 'L' or 'R'
+               && char.IsAsciiDigit(code[1])
+               && !string.Equals(code, RootAxisId, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// Maps <paramref name="name"/> to its axis code, or returns <paramref name="fallback"/>
     /// unchanged when the name is not a known alias (custom axes pass through as-is).
     /// </summary>

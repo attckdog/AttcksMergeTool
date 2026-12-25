@@ -157,6 +157,17 @@ public sealed class AppSettings
     /// </summary>
     public int SidePanelWidth { get; set; } = DefaultSidePanelWidth;
 
+    /// <summary>
+    /// Height of the script viewer above the log, as its splitter was last left. The viewer
+    /// shows the selected video's axes, so its height is about how many rows fit comfortably.
+    /// </summary>
+    public int ScriptViewerHeight { get; set; } = DefaultScriptViewerHeight;
+
+    public const int DefaultScriptViewerHeight = 420;
+
+    /// <summary>Shortest the script viewer may be dragged; below this a single axis row no longer fits.</summary>
+    public const int MinScriptViewerHeight = 120;
+
     /// <summary>Point size of the job log's monospaced font.</summary>
     public float LogFontSize { get; set; } = 10F;
 
@@ -165,12 +176,26 @@ public sealed class AppSettings
     /// <summary>Ask before a run overwrites an existing merged video or script.</summary>
     public bool WarnBeforeOverwrite { get; set; } = true;
 
+    // --- Tools ---
+
+    /// <summary>What the Sort Videos by Script tool was last set up with.</summary>
+    public VideoSortSettings VideoSort { get; set; } = new();
+
+    /// <summary>What the Fix Script Names tool was last set up with.</summary>
+    public ScriptNameFixSettings NameFix { get; set; } = new();
+
+    /// <summary>The player's folders and device.</summary>
+    public PlayerSettings Player { get; set; } = new();
+
     /// <summary>
     /// A detached copy, so the options dialog can edit freely and Cancel can really cancel.
     /// </summary>
     public AppSettings Clone() {
         AppSettings copy = (AppSettings)MemberwiseClone();
         copy.VideoExtensions = [.. VideoExtensions];
+        copy.VideoSort = VideoSort.Clone();
+        copy.NameFix = NameFix.Clone();
+        copy.Player = Player.Clone();
 
         return copy;
     }
@@ -222,9 +247,20 @@ public sealed class AppSettings
 
         LogFontSize = Math.Clamp(LogFontSize, 6F, 24F);
 
+        // A settings file from before the tool existed, or one with "VideoSort": null in it.
+        VideoSort ??= new VideoSortSettings();
+        VideoSort.Normalize();
+
+        NameFix ??= new ScriptNameFixSettings();
+        NameFix.Normalize();
+
+        Player ??= new PlayerSettings();
+        Player.Normalize();
+
         // Only the floor is enforced here; the ceiling depends on how wide the window turned
         // out to be, so the layout clamps against that when it applies the width.
         if (SidePanelWidth < MinSidePanelWidth) SidePanelWidth = defaults.SidePanelWidth;
+        if (ScriptViewerHeight < MinScriptViewerHeight) ScriptViewerHeight = defaults.ScriptViewerHeight;
     }
 
     /// <summary>
