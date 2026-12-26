@@ -26,6 +26,18 @@ public sealed class VideoMerger
     private readonly AudioLibrary _audio;
 
     /// <summary>
+    /// Where this tool's own scratch files go: a folder inside the configured temp folder, which
+    /// may be one the user keeps other things in. Only this one is ever deleted with its contents.
+    /// </summary>
+    private readonly string _workFolder;
+
+    /// <summary>Whether this run made the temp folder, and so should take it away again.</summary>
+    private bool _createdTempFolder;
+
+    /// <summary>The name of the scratch folder inside the temp folder.</summary>
+    public const string WorkFolderName = "AttcksMergeTool-work";
+
+    /// <summary>
     /// Who each scene's injected voice clips are credited to, keyed by source video. Filled in
     /// by the parallel encodes and read once they have all finished, for the credits slides.
     /// </summary>
@@ -48,6 +60,7 @@ public sealed class VideoMerger
         _runner = runner ?? ProcessRunner.Default;
         _probe = probe ?? FFprobe.Default;
         _audio = audio ?? AudioLibrary.Empty;
+        _workFolder = Path.Combine(options.TempFolder, WorkFolderName);
     }
 
     /// <param name="scriptResult">
@@ -99,7 +112,12 @@ public sealed class VideoMerger
 
     private void PrepareWorkspace() {
         if (File.Exists(_options.ConcatListFile)) File.Delete(_options.ConcatListFile);
-        if (!Directory.Exists(_options.TempFolder)) Directory.CreateDirectory(_options.TempFolder);
+
+        _createdTempFolder = !Directory.Exists(_options.TempFolder);
+
+        // Left behind by a run that was killed; nothing resumes from it.
+        if (Directory.Exists(_workFolder)) Directory.Delete(_workFolder, true);
+        Directory.CreateDirectory(_workFolder);
     }
 
     /// <summary>
@@ -171,7 +189,7 @@ public sealed class VideoMerger
             (EncodeJob job, int index) = source;
 
             string segmentName = $"{index + 1:D4}{FFmpegArguments.TempSegmentExtension(_options.UseAv1)}";
-            string segmentPath = Path.Combine(_options.TempFolder, segmentName);
+            string segmentPath = Path.Combine(_workFolder, segmentName);
 
             if (job.IsGap) {
                 _logger.Log($"Generating: {job.GapMs}ms transition before {Path.GetFileName(job.SourcePath)}");
@@ -273,7 +291,7 @@ public sealed class VideoMerger
         var tracks = new List<string>();
 
         foreach (VoicePlacement[] chunk in placements.Chunk(FFmpegArguments.MaxClipsPerVoiceTrack)) {
-            string trackPath = Path.Combine(_options.TempFolder, $"{index + 1:D4}_voice{tracks.Count + 1}.wav");
+            string trackPath = Path.Combine(_workFolder, $"{index + 1:D4}_voice{tracks.Count + 1}.wav");
 
             await _runner.RunAsync(
                 _options.FfmpegPath, FFmpegArguments.BuildVoiceTrack(chunk, trackPath, _options), cancellationToken);
@@ -334,9 +352,9 @@ public sealed class VideoMerger
         };
 
         await Parallel.ForEachAsync(Enumerable.Range(0, slides.Count), parallelOptions, async (slide, token) => {
-            string imagePath = Path.Combine(_options.TempFolder, $"credits{slide + 1:D3}.png");
+            string imagePath = Path.Combine(_workFolder, $"credits{slide + 1:D3}.png");
             string segmentPath = Path.Combine(
-                _options.TempFolder, $"{firstIndex + slide + 1:D4}{FFmpegArguments.TempSegmentExtension(_options.UseAv1)}");
+                _workFolder, $"{firstIndex + slide + 1:D4}{FFmpegArguments.TempSegmentExtension(_options.UseAv1)}");
 
             CreditSlides.Render(slides[slide], slide + 1, slides.Count, frame, imagePath);
 
@@ -439,11 +457,18 @@ public sealed class VideoMerger
     /// </remarks>
     private void CleanupTempFiles() {
         try {
-            if (Directory.Exists(_options.TempFolder)) Directory.Delete(_options.TempFolder, true);
+            if (Directory.Exists(_workFolder)) Directory.Delete(_workFolder, true);
+
+            // Never recursive: anything else in there is not ours to delete.
+            if (_createdTempFolder && Directory.Exists(_options.TempFolder)
+                && !Directory.EnumerateFileSystemEntries(_options.TempFolder).Any()) {
+                Directory.Delete(_options.TempFolder);
+            }
+
             if (File.Exists(_options.ConcatListFile)) File.Delete(_options.ConcatListFile);
         } catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
             _logger.Log(
-                $"Could not remove the intermediate files in {_options.TempFolder}: {exception.Message}",
+                $"Could not remove the intermediate files in {_workFolder}: {exception.Message}",
                 LogLevel.Warning);
         }
     }

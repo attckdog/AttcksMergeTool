@@ -20,4 +20,17 @@ public class ScriptReaderTests
         Assert.Equal(120.033, script.Metadata!.Duration);
         Assert.Equal("Someone", script.Metadata.Creator);
     }
+
+    [Fact]
+    public async Task Null_entries_are_dropped() {
+        using var workspace = new TempWorkspace();
+        string path = workspace.Path("A.funscript");
+        await File.WriteAllTextAsync(path,
+            """{"actions":[null,{"at":5,"pos":10}],"axes":[null,{"id":"R0","actions":[null,{"at":7,"pos":20}]}]}""");
+
+        ScriptOverview overview = await ScriptAnalysis.LoadAsync(new SceneScripts("A", path, []));
+
+        Assert.Equal(["L0", "R0"], overview.Tracks.Select(track => track.Axis));
+        Assert.All(overview.Tracks, track => Assert.Single(track.Actions));
+    }
 }

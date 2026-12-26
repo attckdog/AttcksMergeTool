@@ -9,8 +9,9 @@ public sealed partial class PlayerForm
     private const float MaxRate = 4F;
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
-        bool typing = ActiveControl is TextBoxBase or UpDownBase or ComboBox || ActiveControl?.Parent is UpDownBase;
-        bool inList = ActiveControl == _lstVideos;
+        Control? focused = FocusedControl();
+        bool typing = focused is TextBoxBase or UpDownBase or ComboBox || focused?.Parent is UpDownBase;
+        bool inList = focused == _lstVideos;
 
         // Escape leaves a field or the list, handing the keys back to the player, before it
         // means leaving fullscreen.
@@ -23,6 +24,19 @@ public sealed partial class PlayerForm
 
         Execute(command, keyData);
         return true;
+    }
+
+    /// <summary>
+    /// The control with the focus. The form's own <see cref="ContainerControl.ActiveControl"/>
+    /// stops at the first container on the way down - here the split between the list and the
+    /// picture - so it never names the search box or the list themselves.
+    /// </summary>
+    private Control? FocusedControl() {
+        Control? control = ActiveControl;
+
+        while (control is ContainerControl { ActiveControl: { } inner } && inner != control) control = inner;
+
+        return control;
     }
 
     private void Execute(PlayerCommand command, Keys keyData) {
@@ -69,6 +83,10 @@ public sealed partial class PlayerForm
                 break;
             case PlayerCommand.Previous:
                 PlayRelative(-1);
+                break;
+            case PlayerCommand.ToggleShuffle:
+                _chkShuffle.Checked = !_chkShuffle.Checked;
+                ShowMessage(_chkShuffle.Checked ? "Shuffle on" : "Shuffle off");
                 break;
             case PlayerCommand.VolumeUp:
             case PlayerCommand.VolumeDown:
@@ -123,6 +141,12 @@ public sealed partial class PlayerForm
                 if (_fullscreen) ToggleFullscreen();
                 _txtFilter.Focus();
                 _txtFilter.SelectAll();
+                break;
+            case PlayerCommand.MoveUpInPlaylist:
+                MoveInPlaylist(-1);
+                break;
+            case PlayerCommand.MoveDownInPlaylist:
+                MoveInPlaylist(1);
                 break;
             case PlayerCommand.ShowKeys:
                 ShowKeys();
@@ -193,6 +217,12 @@ public sealed partial class PlayerForm
         _player.SetMarqueeInt(VideoMarqueeOption.X, 20);
         _player.SetMarqueeInt(VideoMarqueeOption.Y, 20);
         _player.SetMarqueeInt(VideoMarqueeOption.Timeout, 1500);
-        _player.SetMarqueeString(VideoMarqueeOption.Text, text);
+        _player.SetMarqueeString(VideoMarqueeOption.Text, MarqueeText(text));
     }
+
+    /// <summary>
+    /// <paramref name="text"/> as VLC's marquee needs it. VLC reads the text as a time format, and
+    /// a bare % at the end ("Volume 75%") hangs its video thread, then the window waiting on it.
+    /// </summary>
+    public static string MarqueeText(string text) => text.Replace("%", "%%");
 }

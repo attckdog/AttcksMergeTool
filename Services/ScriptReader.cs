@@ -13,7 +13,14 @@ public static class ScriptReader
 
     public static async Task<Funscript> ReadAsync(string path, CancellationToken cancellationToken = default) {
         string content = await File.ReadAllTextAsync(path, cancellationToken);
-        return JsonSerializer.Deserialize<Funscript>(content, ReadOptions) ?? new Funscript();
+        Funscript script = JsonSerializer.Deserialize<Funscript>(content, ReadOptions) ?? new Funscript();
+
+        // "null" is a valid entry to the JSON reader, but no caller expects one in these lists.
+        script.Actions?.RemoveAll(action => action is null);
+        script.Axes?.RemoveAll(axis => axis is null);
+        foreach (FunscriptAxis axis in script.Axes ?? []) axis.Actions?.RemoveAll(action => action is null);
+
+        return script;
     }
 
     /// <summary>

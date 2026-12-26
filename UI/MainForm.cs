@@ -427,9 +427,17 @@ public sealed partial class MainForm : Form
 
                 // Task.Run so the JSON parsing runs on the pool; the continuation comes back to
                 // the UI thread, which is what makes touching the row below safe.
-                SceneDetails details = await Task.Run(
-                    () => SceneDetailsReader.ReadAsync(path, scene, probe, cancellationToken),
-                    cancellationToken);
+                SceneDetails details;
+
+                try {
+                    details = await Task.Run(
+                        () => SceneDetailsReader.ReadAsync(path, scene, probe, cancellationToken),
+                        cancellationToken);
+                } catch (Exception exception) when (exception is not OperationCanceledException) {
+                    // One bad file must not stop the rest.
+                    _logger.Log($"Could not read the details of {Path.GetFileName(path)}: {exception.Message}", LogLevel.Warning);
+                    continue;
+                }
 
                 if (cancellationToken.IsCancellationRequested) return;
 
@@ -1072,6 +1080,10 @@ public sealed partial class MainForm : Form
         if (e.Cancel) return;
 
         CancelDetailScan();
+
+        // Closed here, while it can still home the device and save its settings: ending the app
+        // disposes the windows left open without closing them.
+        _playerWindow?.Close();
 
         if (_settings.RememberWindowBounds) CaptureWindowBounds();
 

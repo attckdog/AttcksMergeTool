@@ -39,7 +39,7 @@ public sealed partial class PlayerForm
         View = View.Details,
         HeaderStyle = ColumnHeaderStyle.Clickable,
         FullRowSelect = true,
-        MultiSelect = false,
+        MultiSelect = true,
         HideSelection = false,
         BorderStyle = BorderStyle.None,
         OwnerDraw = true,
@@ -72,6 +72,7 @@ public sealed partial class PlayerForm
     private int _scanGeneration;
     private readonly CancellationTokenSource _closing = new();
     private List<PlayerItem> _shown = [];
+    private readonly ShuffleOrder _shuffle = new();
     private HashSet<string> _favorites = new(StringComparer.OrdinalIgnoreCase);
     private HashSet<string> _deleteFlags = new(StringComparer.OrdinalIgnoreCase);
 
@@ -141,10 +142,13 @@ public sealed partial class PlayerForm
         search.Controls.Add(_txtFilter, 0, 0);
         search.Controls.Add(_btnClearFilter, 1, 0);
 
-        filters.Controls.Add(search, 0, 0);
+        TableLayoutPanel playlists = BuildPlaylistBar();
+        filters.Controls.Add(playlists, 0, 0);
+        filters.SetColumnSpan(playlists, 2);
+        filters.Controls.Add(search, 0, 1);
         filters.SetColumnSpan(search, 2);
-        filters.Controls.Add(_cboScript, 0, 1);
-        filters.Controls.Add(_cboFlags, 1, 1);
+        filters.Controls.Add(_cboScript, 0, 2);
+        filters.Controls.Add(_cboFlags, 1, 2);
 
         FlowLayoutPanel length = FlowOf(
             new Label { Text = "Length", AutoSize = true, Margin = new Padding(0, 8, 6, 0) },
@@ -153,7 +157,7 @@ public sealed partial class PlayerForm
             _numMaxMinutes,
             new Label { Text = "minutes", AutoSize = true, Margin = new Padding(6, 8, 0, 0) });
 
-        filters.Controls.Add(length, 0, 2);
+        filters.Controls.Add(length, 0, 3);
         filters.SetColumnSpan(length, 2);
 
         var footer = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, ColumnCount = 2, Padding = new Padding(0, 4, 0, 0) };
@@ -227,7 +231,8 @@ public sealed partial class PlayerForm
         e.Graphics.FillRectangle(background, e.Bounds);
 
         string text = e.Header?.Text ?? string.Empty;
-        if (SortOf(e.ColumnIndex) == Filter.Sort && e.ColumnIndex != FlagsColumn) text += Filter.Descending ? " \u25BC" : " \u25B2";
+        // A playlist is in its own order, so no column is sorted.
+        if (ActivePlaylist is null && SortOf(e.ColumnIndex) == Filter.Sort && e.ColumnIndex != FlagsColumn) text += Filter.Descending ? " \u25BC" : " \u25B2";
 
         TextFormatFlags alignment = e.Header?.TextAlign switch {
             HorizontalAlignment.Right => TextFormatFlags.Right,
@@ -249,6 +254,11 @@ public sealed partial class PlayerForm
     /// <summary>Sorts by the clicked column; clicking the sorted column again reverses it.</summary>
     private void SortBy(int column) {
         if (SortOf(column) is not { } sort) return;
+
+        if (ActivePlaylist is not null) {
+            ShowMessage("A playlist plays in its own order: Alt+Up / Alt+Down moves a video, or shuffle it from the Playlist menu");
+            return;
+        }
 
         if (Filter.Sort == sort) {
             Filter.Descending = !Filter.Descending;
@@ -285,7 +295,18 @@ public sealed partial class PlayerForm
             FillList();
         };
 
-        _listMenu.Items.AddRange([play, new ToolStripSeparator(), favorite, delete, new ToolStripSeparator(), show, sortModified]);
+        var addToPlaylist = new ToolStripMenuItem("Add to Playlist");
+        var removeFromPlaylist = new ToolStripMenuItem("Remove from Playlist");
+        var moveUp = new ToolStripMenuItem("Move Up") { ShortcutKeyDisplayString = "Alt+Up" };
+        var moveDown = new ToolStripMenuItem("Move Down") { ShortcutKeyDisplayString = "Alt+Down" };
+        var playlistSeparator = new ToolStripSeparator();
+
+        removeFromPlaylist.Click += (_, _) => RemoveSelectedFromPlaylist();
+        moveUp.Click += (_, _) => MoveInPlaylist(-1);
+        moveDown.Click += (_, _) => MoveInPlaylist(1);
+
+        _listMenu.Items.AddRange([play, new ToolStripSeparator(), favorite, delete, new ToolStripSeparator(),
+            addToPlaylist, removeFromPlaylist, moveUp, moveDown, playlistSeparator, show, sortModified]);
 
         _listMenu.Opening += (_, e) => {
             if (SelectedItem is not { } item) {
@@ -293,8 +314,19 @@ public sealed partial class PlayerForm
                 return;
             }
 
+            bool inPlaylist = ActivePlaylist is not null;
+            bool single = _lstVideos.SelectedItems.Count == 1;
+
             favorite.Checked = _favorites.Contains(item.VideoPath);
             delete.Checked = _deleteFlags.Contains(item.VideoPath);
+
+            FillAddToPlaylistMenu(addToPlaylist);
+            removeFromPlaylist.Visible = inPlaylist;
+            moveUp.Visible = inPlaylist;
+            moveDown.Visible = inPlaylist;
+            moveUp.Enabled = single && _shown.IndexOf(item) > 0;
+            moveDown.Enabled = single && _shown.IndexOf(item) is var index && index >= 0 && index < _shown.Count - 1;
+            sortModified.Visible = !inPlaylist;
         };
 
         _lstVideos.ContextMenuStrip = _listMenu;
@@ -449,24 +481,30 @@ public sealed partial class PlayerForm
 
     /// <summary>Rebuilds the rows from the filter, keeping the selection and the scroll position.</summary>
     private void FillList() {
-        PlayerItem? selected = SelectedItem;
+        PlayerItem? focused = _lstVideos.FocusedItem?.Tag as PlayerItem ?? SelectedItem;
+        var selected = new HashSet<string>(SelectedPaths(), StringComparer.OrdinalIgnoreCase);
         int top = _lstVideos.TopItem?.Index ?? 0;
 
-        _shown = Filter.Apply(_items, DetailsOf, item => _favorites.Contains(item.VideoPath), item => _deleteFlags.Contains(item.VideoPath));
+        _shown = ActivePlaylist is { } playlist
+            ? [.. playlist.ItemsOf(_items).Where(item => Filter.Matches(item, DetailsOf(item), _favorites.Contains(item.VideoPath), _deleteFlags.Contains(item.VideoPath)))]
+            : Filter.Apply(_items, DetailsOf, item => _favorites.Contains(item.VideoPath), item => _deleteFlags.Contains(item.VideoPath));
 
         _lstVideos.BeginUpdate();
         _lstVideos.Items.Clear();
 
-        foreach (PlayerItem item in _shown) _lstVideos.Items.Add(RowFor(item));
+        foreach (PlayerItem item in _shown) {
+            ListViewItem row = RowFor(item);
+            _lstVideos.Items.Add(row);
 
-        if (selected is not null && _shown.FindIndex(item => SamePath(item, selected)) is var index and >= 0) {
-            _lstVideos.Items[index].Selected = true;
-            _lstVideos.Items[index].Focused = true;
+            if (selected.Contains(item.VideoPath)) row.Selected = true;
+            if (focused is not null && SamePath(item, focused)) row.Focused = true;
         }
 
+        _lstVideos.EndUpdate();
+
+        // Only now: the list does not scroll while its updates are held back.
         if (_lstVideos.Items.Count > 0) _lstVideos.TopItem = _lstVideos.Items[Math.Min(top, _lstVideos.Items.Count - 1)];
 
-        _lstVideos.EndUpdate();
         _lastListRefresh = Environment.TickCount64;
 
         UpdateLibraryStatus();
@@ -505,7 +543,9 @@ public sealed partial class PlayerForm
         string shown = Filter.IsActive ? $"{_shown.Count:N0} of {_items.Count:N0} shown" : $"{_items.Count:N0} videos";
 
         _lblLibrary.ForeColor = Theme.MutedText;
-        _lblLibrary.Text = $"{shown}, {scripted:N0} scripted{scanning}{reading}";
+        _lblLibrary.Text = ActivePlaylist is { } playlist
+            ? PlaylistStatus(playlist) + scanning + reading
+            : $"{shown}, {scripted:N0} scripted{scanning}{reading}";
 
         _btnDeleteFlagged.Text = _deleteFlags.Count > 0 ? $"Delete Flagged ({_deleteFlags.Count})..." : "Delete Flagged...";
         _btnDeleteFlagged.Enabled = _deleteFlags.Count > 0;
@@ -518,19 +558,41 @@ public sealed partial class PlayerForm
     private void PlayRelative(int step) {
         if (_shown.Count == 0) return;
 
-        int index = _current is null ? -1 : _shown.IndexOf(_current);
-        int next = index < 0 ? 0 : index + step;
-
-        if (next < 0 || next >= _shown.Count) {
+        if ((Settings.Shuffle ? NextShuffled(step) : NextInOrder(step)) is not { } next) {
             if (step > 0) StopPlayback();
             return;
         }
 
-        Play(_shown[next]);
+        PlayerItem item = _shown[next];
+        Play(item);
+
+        // Play rebuilds the list, and details read since may have moved the video or filtered it out.
+        int row = _shown.FindIndex(shown => SamePath(shown, item));
+        if (row < 0) return;
 
         _lstVideos.SelectedItems.Clear();
-        _lstVideos.Items[next].Selected = true;
-        _lstVideos.Items[next].EnsureVisible();
+        _lstVideos.Items[row].Selected = true;
+        _lstVideos.Items[row].EnsureVisible();
+    }
+
+    // Videos deleted or moved since the last scan are passed over by both, not stopped at.
+
+    private int? NextInOrder(int step) {
+        int index = _current is null ? -1 : _shown.IndexOf(_current);
+        bool repeat = ActivePlaylist is not null && Settings.RepeatPlaylist;
+
+        return PlayOrder.Next(index, _shown.Count, step, repeat, i => File.Exists(_shown[i].VideoPath));
+    }
+
+    /// <summary>The library shuffles on without end; a playlist ends once all of it has played, unless it repeats.</summary>
+    private int? NextShuffled(int step) {
+        string[] shown = [.. _shown.Select(item => item.VideoPath)];
+
+        string? path = step > 0
+            ? _shuffle.Next(shown, ActivePlaylist is null || Settings.RepeatPlaylist, File.Exists)
+            : _shuffle.Previous(shown, File.Exists);
+
+        return path is null ? null : Array.FindIndex(shown, video => string.Equals(video, path, StringComparison.OrdinalIgnoreCase));
     }
 
     private void ShowInFolder(PlayerItem? item) {
@@ -560,12 +622,19 @@ public sealed partial class PlayerForm
             try {
                 await Parallel.ForEachAsync(items, new ParallelOptions { MaxDegreeOfParallelism = DetailParallelism, CancellationToken = scan.Token },
                     async (item, token) => {
-                        string stamp = PlayerDetailsCache.StampOf(item, listed);
-                        VideoDetails details = _detailsCache.Get(item, stamp)
-                            ?? await PlayerDetailsCache.ReadAsync(item, probe, token, _detailsCache.KnownDuration(item, stamp));
+                        try {
+                            string stamp = PlayerDetailsCache.StampOf(item, listed);
+                            VideoDetails details = _detailsCache.Get(item, stamp)
+                                ?? await PlayerDetailsCache.ReadAsync(item, probe, token, _detailsCache.KnownDuration(item, stamp));
 
-                        _detailsCache.Set(item, stamp, details);
-                        _details[item.VideoPath] = details;
+                            _detailsCache.Set(item, stamp, details);
+                            _details[item.VideoPath] = details;
+                        } catch (Exception ex) when (ex is not OperationCanceledException) {
+                            // One bad file must not stop the rest. Shown as unknown, and not cached.
+                            CrashLog.Write("Reading details of a video", ex);
+                            _details[item.VideoPath] = new VideoDetails(null, PlayerFilter.AxisCountOf(item, null), DateTime.MinValue);
+                        }
+
                         Interlocked.Increment(ref _detailsRead);
                         _detailsDirty = true;
                     });
@@ -686,6 +755,8 @@ public sealed partial class PlayerForm
                 failures.Add($"{item.Name}: {ex.Message}");
             }
         }
+
+        RemoveFromPlaylists(doomed.Where(item => !File.Exists(item.VideoPath)).Select(item => item.VideoPath));
 
         Settings.Favorites = [.. _favorites];
         Settings.DeleteFlags = [.. _deleteFlags];
