@@ -57,6 +57,7 @@ public sealed partial class PlayerForm : Form
     private readonly Button _btnPlay = NewButton("Play");
     private readonly Button _btnStop = NewButton("Stop");
     private readonly Button _btnNext = NewButton("Next");
+    private readonly CheckBox _chkShuffle = new() { Text = "Shuffle", AutoSize = true, TabStop = false, Margin = new Padding(8, 7, 3, 0) };
     private readonly Button _btnFullscreen = NewButton("Fullscreen");
 
     private readonly TrackBar _seek = new() {
@@ -199,14 +200,14 @@ public sealed partial class PlayerForm : Form
         var bar = new TableLayoutPanel {
             Dock = DockStyle.Fill,
             AutoSize = true,
-            ColumnCount = 9,
+            ColumnCount = 10,
             BackColor = Theme.Toolbar,
             Padding = new Padding(6, 4, 6, 4),
             Margin = new Padding(0, 4, 0, 0)
         };
 
-        for (int i = 0; i < 9; i++) bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        bar.ColumnStyles[5] = new ColumnStyle(SizeType.Percent, 100);
+        for (int i = 0; i < 10; i++) bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        bar.ColumnStyles[6] = new ColumnStyle(SizeType.Percent, 100);
 
         _seek.BackColor = Theme.Toolbar;
         _volume.BackColor = Theme.Toolbar;
@@ -216,6 +217,13 @@ public sealed partial class PlayerForm : Form
         _btnStop.Click += (_, _) => StopPlayback();
         _btnNext.Click += (_, _) => PlayRelative(1);
         _btnFullscreen.Click += (_, _) => ToggleFullscreen();
+
+        _chkShuffle.CheckedChanged += (_, _) => {
+            Settings.Shuffle = _chkShuffle.Checked;
+            _shuffle.Reset(_current?.VideoPath);
+            _saveSettings();
+        };
+        _toolTip.SetToolTip(_chkShuffle, "Play the videos in the list in a random order, each one once. (R)");
 
         foreach (Button button in new[] { _btnPrevious, _btnPlay, _btnStop, _btnNext, _btnFullscreen }) button.TabStop = false;
 
@@ -230,7 +238,7 @@ public sealed partial class PlayerForm : Form
             Settings.Volume = _volume.Value;
         };
 
-        bar.Controls.AddRange([_btnPrevious, _btnPlay, _btnStop, _btnNext, _lblTime, _seek,
+        bar.Controls.AddRange([_btnPrevious, _btnPlay, _btnStop, _btnNext, _chkShuffle, _lblTime, _seek,
             new Label { Text = "Vol", AutoSize = true, Margin = new Padding(8, 8, 0, 0) }, _volume, _btnFullscreen]);
 
         return bar;
@@ -253,7 +261,9 @@ public sealed partial class PlayerForm : Form
 
         _chkShowScript.Checked = Settings.ShowScript;
         _volume.Value = Settings.Volume;
+        _chkShuffle.Checked = Settings.Shuffle;
         LoadFilterControls();
+        LoadPlaylists();
         ApplyScriptVisibility();
         _uiTimer.Start();
 
@@ -301,13 +311,14 @@ public sealed partial class PlayerForm : Form
 
     // --- Playback ---
 
-    private async void Play(PlayerItem item) {
+    private void Play(PlayerItem item) {
         if (!File.Exists(item.VideoPath)) {
             SetStatus($"{item.Name} is no longer at {item.VideoPath}. Rescan to refresh the list.", LogLevel.Warning);
             return;
         }
 
         _current = item;
+        _shuffle.Record(item.VideoPath);
         _overview = null;
         _scriptView.Overview = null;
         _scriptView.EmptyMessage = item.Scene is null ? "No funscript for this video." : "Reading script...";
@@ -325,10 +336,18 @@ public sealed partial class PlayerForm : Form
         // The keys belong to the player once something is playing, not to the list.
         ActiveControl = null;
 
-        if (item.Scene is not { } scene) return;
+        if (item.Scene is { } scene) LoadScript(item, scene);
+    }
 
+    /// <summary>Reads the script of the video just started, and shows it and gives it to the device.</summary>
+    private async void LoadScript(PlayerItem item, SceneScripts scene) {
         ScriptOverview overview = await Task.Run(() => ScriptAnalysis.LoadAsync(scene));
-        if (_current != item) return;
+
+        // Closed meanwhile: VLC's player is freed, and touching it would take the app down.
+        if (IsDisposed) return;
+
+        // By path: a library scan finishing meanwhile swaps in a new item for the same video.
+        if (_current is not { } current || !SamePath(current, item)) return;
 
         _overview = overview;
         if (_runner is { } active) active.Sync.Script = overview;
@@ -351,6 +370,11 @@ public sealed partial class PlayerForm : Form
 
     private void TogglePlay() {
         if (_player.Media is null) {
+            if (Settings.Shuffle && _lstVideos.SelectedItems.Count == 0) {
+                PlayRelative(1);
+                return;
+            }
+
             if (_lstVideos.SelectedItems.Count == 0 && _lstVideos.Items.Count > 0) _lstVideos.Items[0].Selected = true;
             PlaySelected();
             return;
@@ -424,8 +448,12 @@ public sealed partial class PlayerForm : Form
         var sync = new DeviceSync { Script = _overview };
         ApplyDeviceSettings(sync);
 
-        _runner = new DeviceSyncRunner(_link, sync, ReadPlayer);
-        _runner.Faulted += ex => OnUi(() => Disconnect($"Device lost: {ex.Message}", Theme.ForLogLevel(LogLevel.Error)));
+        var started = new DeviceSyncRunner(_link, sync, ReadPlayer);
+        _runner = started;
+        started.Faulted += ex => OnUi(() => {
+            // Not if the device has been connected afresh since.
+            if (_runner == started) Disconnect($"Device lost: {ex.Message}", Theme.ForLogLevel(LogLevel.Error));
+        });
 
         _btnConnect.Text = "Disconnect";
         _btnConnect.BackColor = Theme.ConfirmAction;
@@ -493,25 +521,34 @@ public sealed partial class PlayerForm : Form
 
         try {
             runner.SendNow(runner.Sync.HomeLine());
-        } catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException) {
+        } catch (Exception ex) when (DeviceSyncRunner.IsLinkFailure(ex)) {
             Disconnect($"Device lost: {ex.Message}", Theme.ForLogLevel(LogLevel.Error));
         }
     }
 
-    private void Disconnect(string message, Color colour) {
-        if (_runner is { } runner) {
-            try {
-                runner.SendNow(runner.Sync.HomeLine());
-            } catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException) {
-                // Going away anyway.
-            }
-
-            runner.Dispose();
-        }
-
-        _link?.Dispose();
+    /// <summary>Stops the sync thread, homes the device and closes its port. Touches no controls.</summary>
+    private void ReleaseDevice() {
+        DeviceSyncRunner? runner = _runner;
+        ITCodeLink? link = _link;
         _runner = null;
         _link = null;
+
+        if (runner is not null) {
+            // Stopped first, or its next step would override the move home.
+            runner.Dispose();
+
+            try {
+                runner.SendNow(runner.Sync.HomeLine());
+            } catch (Exception ex) when (DeviceSyncRunner.IsLinkFailure(ex)) {
+                // Going away anyway.
+            }
+        }
+
+        link?.Dispose();
+    }
+
+    private void Disconnect(string message, Color colour) {
+        ReleaseDevice();
 
         _btnConnect.Text = "Connect Device";
         _btnConnect.BackColor = Theme.SecondaryAction;
@@ -571,6 +608,11 @@ public sealed partial class PlayerForm : Form
     protected override void Dispose(bool disposing) {
         if (disposing && !_disposed) {
             _disposed = true;
+
+            // Normally done as the window closes, but a form can be disposed without closing, and
+            // the sync thread must not read the VLC player once it is freed.
+            ReleaseDevice();
+
             _uiTimer.Dispose();
             _detailScan?.Dispose();
             _closing.Dispose();

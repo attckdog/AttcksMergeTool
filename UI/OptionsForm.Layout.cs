@@ -680,7 +680,7 @@ public sealed partial class OptionsForm
         _toolTip.SetToolTip(_txtInputFolder, "The folder scanned for source videos and funscripts.");
         _toolTip.SetToolTip(_txtAudioFolder, "The folder of voice clips that can be injected into a video's audio.");
         _toolTip.SetToolTip(_chkIncludeSubfolders, "Scans the input folder and every folder underneath it, instead of its top level only. A video is paired with the funscript of its own name wherever that sits, so files with the same name in different folders are reported as ambiguous.");
-        _toolTip.SetToolTip(_txtTempFolder, "Where the normalized per-video segments are written before they are joined.");
+        _toolTip.SetToolTip(_txtTempFolder, "Where the normalized per-video segments are written before they are joined, in a folder of their own that is removed afterwards. Anything else in here is left alone.");
         _toolTip.SetToolTip(_txtOutputFolder, "Where the merged video and funscript are written. Blank means beside the application.");
         _toolTip.SetToolTip(_txtConcatListFile, "Scratch file listing the segments in concat order. Deleted when the run ends, whether it succeeded or not.");
         _toolTip.SetToolTip(_txtChapterMetadataFile, "Scratch file holding the FFMETADATA chapter markers embedded into the merged video.");

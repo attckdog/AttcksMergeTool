@@ -16,6 +16,7 @@ public enum PlayerCommand
     JumpToPercent,
     Next,
     Previous,
+    ToggleShuffle,
     VolumeUp,
     VolumeDown,
     Mute,
@@ -32,6 +33,8 @@ public enum PlayerCommand
     ToggleFavorite,
     ToggleDeleteFlag,
     FocusFilter,
+    MoveUpInPlaylist,
+    MoveDownInPlaylist,
     ShowKeys
 }
 
@@ -62,6 +65,7 @@ public static class PlayerHotkeys
         ([Keys.D0, Keys.D1, Keys.D2, Keys.D3, Keys.D4, Keys.D5, Keys.D6, Keys.D7, Keys.D8, Keys.D9], PlayerCommand.JumpToPercent, "Jump to 0% - 90% of the video"),
         ([Keys.N, Keys.PageDown], PlayerCommand.Next, "Next video"),
         ([Keys.P, Keys.PageUp], PlayerCommand.Previous, "Previous video"),
+        ([Keys.R], PlayerCommand.ToggleShuffle, "Shuffle on / off"),
         ([Keys.Up], PlayerCommand.VolumeUp, "Volume up"),
         ([Keys.Down], PlayerCommand.VolumeDown, "Volume down"),
         ([Keys.M], PlayerCommand.Mute, "Mute / unmute"),
@@ -78,6 +82,8 @@ public static class PlayerHotkeys
         ([Keys.L], PlayerCommand.ToggleFavorite, "Favorite on / off"),
         ([Keys.Delete], PlayerCommand.ToggleDeleteFlag, "Flag for delete on / off"),
         ([Keys.Control | Keys.F], PlayerCommand.FocusFilter, "Search the list"),
+        ([Keys.Alt | Keys.Up], PlayerCommand.MoveUpInPlaylist, "Move the selected video up the playlist"),
+        ([Keys.Alt | Keys.Down], PlayerCommand.MoveDownInPlaylist, "Move the selected video down the playlist"),
         ([Keys.F1], PlayerCommand.ShowKeys, "Show these keys")
     ];
 
@@ -123,6 +129,6 @@ public static class PlayerHotkeys
             Keys code => code.ToString()
         };
 
-        return ((keys & Keys.Control) != 0 ? "Ctrl+" : "") + ((keys & Keys.Shift) != 0 ? "Shift+" : "") + key;
+        return ((keys & Keys.Control) != 0 ? "Ctrl+" : "") + ((keys & Keys.Alt) != 0 ? "Alt+" : "") + ((keys & Keys.Shift) != 0 ? "Shift+" : "") + key;
     }
 }

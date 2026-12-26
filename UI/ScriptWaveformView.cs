@@ -296,7 +296,8 @@ public sealed class ScriptWaveformView : Control
         int rowIndex = point.Y / (rowHeight + RowGap);
         string text = FormatTime(at, withMs: true);
 
-        if (rowIndex < rows && ScriptAnalysis.PositionAt(overview.Tracks[rowIndex].Actions, at) is { } pos) {
+        // With the button held, the pointer can be dragged off the top as well as the bottom.
+        if (point.Y >= 0 && rowIndex < rows && ScriptAnalysis.PositionAt(overview.Tracks[rowIndex].Actions, at) is { } pos) {
             text += $"  ·  {overview.Tracks[rowIndex].Axis} {pos}";
         }
 

@@ -360,6 +360,37 @@ Above the list you can narrow it down by:
 
 **Clear** resets them all. The player remembers the filter and sort between sessions.
 
+### Shuffle
+
+Tick **Shuffle** beside the playback buttons, or press **R**, to play the list in a random
+order. It picks only from the videos the list shows, so a search, filter or playlist narrows
+it. Every video plays once before any repeats. **Previous** goes back through what played, and
+**Next** goes forward again. The library keeps shuffling without end; a playlist stops once all
+of it has played, unless **Repeat Playlist** is on. The player remembers the setting.
+
+This leaves the list's order alone. To mix a playlist for good, use **Playlist ▾ > Shuffle Order**.
+
+### Playlists
+
+The dropdown above the search box picks what the list shows: **All videos**, or one of your
+playlists. A playlist plays in its own order, so **Next**, **Previous** and the move to the
+next video when one ends all follow it.
+
+- **Make one** from **Playlist ▾ > New Playlist...**, or **New Playlist from Shown Videos...**
+  to start it with everything the list shows now, such as the results of a search.
+- **Add videos** by selecting them (Ctrl-click or Shift-click to pick several), then
+  right-clicking and choosing **Add to Playlist**. A video is in a playlist only once.
+- **Put them in order** with **Alt + Up / Down**, or **Move Up** / **Move Down** in the
+  right-click menu. **Playlist ▾ > Shuffle Order** mixes the whole playlist.
+- **Remove from Playlist** in the right-click menu takes videos out; the files aren't touched.
+- **Repeat Playlist** in the **Playlist ▾** menu starts again from the top after the last video.
+
+The search and filters still work on a playlist, and the status line says how many videos
+they hide. Clicking a column header doesn't sort a playlist. A video that isn't in the library
+just now, for example on an unplugged drive, stays in its playlists and comes back when the
+drive does. Videos sent to the Recycle Bin with **Delete Flagged...** are taken out of every
+playlist. Playlists are saved with the player's settings.
+
 ### Favorites and deleting
 
 Press **L** to mark the playing video as a favorite (★). Press **Delete** to flag it for
@@ -383,6 +414,7 @@ briefly over the picture.
 | Home / End | Start / last 5 seconds |
 | 0-9 | Jump to 0%-90% |
 | N, Page Down / P, Page Up | Next / previous video |
+| R | Shuffle on / off |
 | Up / Down | Volume |
 | M | Mute |
 | [ / ] / = | Slower / faster / normal speed |
@@ -395,6 +427,7 @@ briefly over the picture.
 | L | Favorite |
 | Delete | Flag for delete |
 | Ctrl + F | Search names |
+| Alt + Up / Down | Move the selected video up / down the playlist |
 
 When the list has focus, the arrow keys, Page Up, Page Down, Home, End and Enter move
 through it as usual. When the search box has focus, the keys type into it.
@@ -431,7 +464,7 @@ Open **Options...** to change:
 AV1 gives smaller files. H.264 plays on more devices. Videos are letterboxed to the target
 resolution rather than cropped or stretched.
 
-Settings are saved to `settings.json` next to the app.
+Settings are saved to `settings.json` next to the app. Unexpected errors are recorded in `crash.log` beside it.
 
 ## Tips and troubleshooting
 

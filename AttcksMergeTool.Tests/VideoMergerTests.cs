@@ -203,6 +203,31 @@ public class VideoMergerTests
     }
 
     /// <remarks>
+    /// The temp folder is the user's to choose, so it can be one with their own files in it.
+    /// </remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Files_already_in_the_temp_folder_survive_the_cleanup(bool fail) {
+        using var workspace = new TempWorkspace();
+        MergeOptions options = workspace.Options(nameof(Files_already_in_the_temp_folder_survive_the_cleanup));
+        string kept = Path.Combine(options.TempFolder, "Holiday", "keep.mp4");
+        Directory.CreateDirectory(Path.GetDirectoryName(kept)!);
+        File.WriteAllText(kept, "mine");
+
+        var runner = new FakeProcessRunner {
+            Respond = _ => fail ? throw new ExternalToolException("ffmpeg", 1, "failed") : string.Empty
+        };
+
+        Task merge = Merge(workspace, options, runner, Probe(2000), ["A.mp4"]);
+        if (fail) await Assert.ThrowsAsync<ExternalToolException>(() => merge);
+        else await merge;
+
+        Assert.True(File.Exists(kept));
+        Assert.False(Directory.Exists(Path.Combine(options.TempFolder, VideoMerger.WorkFolderName)));
+    }
+
+    /// <remarks>
     /// Nothing resumes from a kept segment, so leaving the folder behind only cost the user
     /// disk. The cleanup runs from a finally block, which is what gets it here at all.
     /// </remarks>

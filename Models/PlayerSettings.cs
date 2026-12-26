@@ -145,6 +145,21 @@ public sealed class PlayerSettings
 
     public Services.PlayerFilter Filter { get; set; } = new();
 
+    public List<Playlist> Playlists { get; set; } = [];
+
+    /// <summary>The playlist the list shows, by name; empty for every video in the library.</summary>
+    public string ActivePlaylist { get; set; } = string.Empty;
+
+    /// <summary>Start a playlist again from the top once its last video ends.</summary>
+    public bool RepeatPlaylist { get; set; }
+
+    /// <summary>Pick the next video at random from the list, rather than going down it.</summary>
+    public bool Shuffle { get; set; }
+
+    /// <summary>The playlist named <paramref name="name"/>, case ignored, or null.</summary>
+    public Playlist? FindPlaylist(string? name) =>
+        string.IsNullOrWhiteSpace(name) ? null : Playlists.FirstOrDefault(playlist => string.Equals(playlist.Name, name.Trim(), StringComparison.OrdinalIgnoreCase));
+
     /// <summary>
     /// The SR6 setup the player starts with, carried over from a tuned MultiFunPlayer profile:
     /// each axis's travel, L0 a little earlier than the rest, and motion on every axis that
@@ -183,6 +198,7 @@ public sealed class PlayerSettings
         copy.Favorites = [.. Favorites];
         copy.DeleteFlags = [.. DeleteFlags];
         copy.Filter = Filter.Clone();
+        copy.Playlists = [.. Playlists.Select(playlist => playlist.Clone())];
 
         return copy;
     }
@@ -196,6 +212,8 @@ public sealed class PlayerSettings
         DeleteFlags = CleanFolders(DeleteFlags);
         Filter ??= new Services.PlayerFilter();
         Filter.Text ??= string.Empty;
+        Playlists = Playlist.CleanAll(Playlists);
+        ActivePlaylist = FindPlaylist(ActivePlaylist)?.Name ?? string.Empty;
 
         Volume = Math.Clamp(Volume, 0, 100);
         BaudRate = BaudRate > 0 ? BaudRate : DefaultBaudRate;

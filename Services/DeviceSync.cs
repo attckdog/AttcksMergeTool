@@ -41,13 +41,12 @@ public sealed class SerialTCodeLink : ITCodeLink
         [.. SerialPort.GetPortNames().Distinct().OrderBy(name => name.Length).ThenBy(name => name, StringComparer.OrdinalIgnoreCase)];
 
     public void Dispose() {
+        // Dispose closes the port. Unplugged already, it fails in whichever way the driver picks,
+        // and there is nothing left to close.
         try {
-            if (_port.IsOpen) _port.Close();
-        } catch (IOException) {
-            // Unplugged already; there is nothing left to close.
+            _port.Dispose();
+        } catch (Exception ex) when (DeviceSyncRunner.IsLinkFailure(ex)) {
         }
-
-        _port.Dispose();
     }
 }
 
@@ -472,6 +471,13 @@ public sealed class DeviceSyncRunner : IDisposable
     /// <summary>Raised on the sync thread when the link fails; the runner has stopped by then.</summary>
     public event Action<Exception>? Faulted;
 
+    /// <summary>
+    /// Whether <paramref name="ex"/> is how a link says the device has gone. Which one an
+    /// unplugged serial port throws depends on its driver.
+    /// </summary>
+    public static bool IsLinkFailure(Exception ex) =>
+        ex is IOException or InvalidOperationException or TimeoutException or UnauthorizedAccessException;
+
     /// <summary>Sends a line now, outside the update loop - homing the device, for one.</summary>
     public void SendNow(string line) {
         lock (_link) _link.Send(line);
@@ -502,7 +508,8 @@ public sealed class DeviceSyncRunner : IDisposable
 
                 Thread.Sleep(1);
             }
-        } catch (Exception ex) when (ex is IOException or InvalidOperationException or TimeoutException or UnauthorizedAccessException) {
+        } catch (Exception ex) {
+            // Everything, not only a lost link: an exception that leaves a thread ends the app.
             _running = false;
             Faulted?.Invoke(ex);
         } finally {
