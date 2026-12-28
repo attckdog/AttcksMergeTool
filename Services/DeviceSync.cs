@@ -121,6 +121,12 @@ public sealed class DeviceSync
     /// <summary>A time this far from where steady playback would have put it counts as a jump.</summary>
     public const int JumpMs = 250;
 
+    /// <summary>The fastest a preview moves, in percent of the axis's travel a second: slow enough to stop in time.</summary>
+    public const int PreviewSpeed = 100;
+
+    /// <summary>How long a preview takes over its first move when it is not known where the axis is.</summary>
+    public const int PreviewFindMs = 1500;
+
     /// <summary>A script position changing by less than this between steps counts as holding still.</summary>
     private const double HoldTolerance = 0.05;
 
@@ -151,7 +157,7 @@ public sealed class DeviceSync
         public double MotionMs;
     }
 
-    private sealed record GeneratorEntry(MotionSettings Settings, IReadOnlyList<ActionPoint>? Loop, ScriptCurve Curve, MotionGenerator? Generator);
+    private sealed record GeneratorEntry(MotionSettings Settings, object? Source, IReadOnlyList<ActionPoint>? Stroke, ScriptCurve Curve, MotionGenerator? Generator);
 
     private readonly Dictionary<string, AxisState> _axes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, GeneratorEntry> _generators = new(StringComparer.OrdinalIgnoreCase);
@@ -162,6 +168,7 @@ public sealed class DeviceSync
     private double? _lastTarget;
     private long _lastStepAt;
     private long _easeUntil;
+    private (string Axis, double Target)? _preview;
 
     public ScriptOverview? Script {
         get => _script;
@@ -196,6 +203,9 @@ public sealed class DeviceSync
     public IReadOnlyDictionary<string, IReadOnlyList<ActionPoint>> LoopScripts { get; set; } =
         new Dictionary<string, IReadOnlyList<ActionPoint>>(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>What <see cref="MotionKind.Learned"/> plays, read ahead of time; null until it is, or when nothing was learned.</summary>
+    public MotionPatternLibrary? Patterns { get; set; }
+
     /// <summary>Seeds random motion; each axis gets a different stream from it.</summary>
     public int Seed { get; set; } = Random.Shared.Next();
 
@@ -216,6 +226,8 @@ public sealed class DeviceSync
     /// </remarks>
     public string? Step(double mediaMs, bool playing, double rate, long nowMs) {
         lock (_gate) {
+            if (_preview is { } preview) return StepPreview(preview.Axis, preview.Target, nowMs);
+
             ScriptOverview? script = _script;
             bool hasScript = script is { Tracks.Count: > 0 };
 
@@ -266,6 +278,58 @@ public sealed class DeviceSync
 
             return line.Length == 0 ? null : line.ToString();
         }
+    }
+
+    /// <summary>
+    /// Moves <paramref name="axis"/> alone to <paramref name="position"/>, in percent of its travel,
+    /// for the user to test its limits by hand. Every other axis stays where it is, whatever is
+    /// playing, until <see cref="StopPreview"/>.
+    /// </summary>
+    public void Preview(string axis, double position) {
+        lock (_gate) _preview = (axis, Math.Clamp(position, 0, 100));
+    }
+
+    /// <summary>Gives the axes back to the script and motion, which ease in as after a seek.</summary>
+    public void StopPreview() {
+        lock (_gate) {
+            if (_preview is null) return;
+
+            _preview = null;
+            _lastTarget = null;
+
+            // Forgotten, or auto-home would count the preview as time spent idle and jump to its end.
+            foreach (AxisState state in _axes.Values) {
+                state.Driver = Driver.Idle;
+                state.Homing = false;
+                state.IdleSince = null;
+                state.LastScript = null;
+            }
+        }
+    }
+
+    /// <summary>Where <paramref name="axis"/> was last sent, in percent of its travel, or null when it never was.</summary>
+    public double? PositionOf(string axis) {
+        lock (_gate) return _axes.TryGetValue(axis, out AxisState? state) ? state.Sent : null;
+    }
+
+    private string? StepPreview(string axis, double target, long nowMs) {
+        if (!_axes.TryGetValue(axis, out AxisState? state)) _axes[axis] = state = new AxisState();
+
+        if (state.Sent is not { } from) {
+            // Where the axis is now is not known, so it is given a while to get there.
+            state.Sent = target;
+            state.EaseUntil = nowMs + PreviewFindMs;
+            return TCode.Command(axis, target, PreviewFindMs);
+        }
+
+        if (nowMs < state.EaseUntil && state.Driver == Driver.Idle) return null;
+        if (Math.Abs(target - from) < 0.001) return null;
+
+        int limit = TCode.RangeFor(Ranges, axis).SpeedLimit;
+        double reach = (limit > 0 ? Math.Min(limit, PreviewSpeed) : PreviewSpeed) * PeriodMs / 1000.0;
+
+        state.Sent = Math.Clamp(target, from - reach, from + reach);
+        return TCode.Command(axis, state.Sent.Value, PeriodMs);
     }
 
     private string? StepAxis(string axis, IReadOnlyList<ActionPoint>? actions, AxisRange range, double target, bool playing, double rate, long nowMs, long globalEase) {
@@ -328,9 +392,13 @@ public sealed class DeviceSync
                 interval = (int)Math.Max(PeriodMs, Math.Max(globalEase, state.EaseUntil) - nowMs);
                 device = TCode.ToDevice(TCode.PositionAt(actions!, (int)Math.Round(target + (interval * rate)), Curve), range);
             } else {
-                // Motion runs on its own time, so a seek inside a gap is no jump to it.
-                interval = (int)Math.Max(PeriodMs, state.EaseUntil - nowMs);
-                device = TCode.ToDevice(motion!.ValueAt(state.MotionMs + (interval * rate)), range);
+                // Motion runs on its own time, so a seek inside a gap is no jump to it - unless it
+                // follows the script, when a seek moves it too.
+                bool follows = motion!.FollowsScript;
+                interval = (int)Math.Max(PeriodMs, Math.Max(follows ? globalEase : 0, state.EaseUntil) - nowMs);
+
+                double position = follows ? motion.ValueAtScript(target + (interval * rate)) : motion.ValueAt(state.MotionMs + (interval * rate));
+                device = TCode.ToDevice(position, range);
             }
         }
 
@@ -408,14 +476,33 @@ public sealed class DeviceSync
         MotionSettings settings = range.Motion;
         if (settings.Kind == MotionKind.None) return null;
 
+        bool learned = settings.Kind == MotionKind.Learned;
         IReadOnlyList<ActionPoint>? loop = settings.Kind == MotionKind.Script && LoopScripts.TryGetValue(settings.ScriptPath, out var actions) ? actions : null;
+        MotionPatternLibrary? patterns = learned ? Patterns : null;
+        IReadOnlyList<ActionPoint>? stroke = learned ? StrokeActions() : null;
+        object? source = learned ? patterns : loop;
 
         if (!_generators.TryGetValue(axis, out GeneratorEntry? entry)
-            || !ReferenceEquals(entry.Settings, settings) || !ReferenceEquals(entry.Loop, loop) || entry.Curve != Curve) {
-            _generators[axis] = entry = new GeneratorEntry(settings, loop, Curve, MotionGenerator.Create(settings, AxisSeed(axis), Curve, loop));
+            || !ReferenceEquals(entry.Settings, settings) || !ReferenceEquals(entry.Source, source)
+            || !ReferenceEquals(entry.Stroke, stroke) || entry.Curve != Curve) {
+            // Learned motion takes the same seed on every axis, so the axes move together.
+            MotionGenerator? generator = learned
+                ? MotionGenerator.CreateLearned(settings, Seed, axis, patterns, stroke)
+                : MotionGenerator.Create(settings, AxisSeed(axis), Curve, loop);
+
+            _generators[axis] = entry = new GeneratorEntry(settings, source, stroke, Curve, generator);
         }
 
         return entry.Generator;
+    }
+
+    /// <summary>The scene's stroke script, for learned motion to follow, or null when it has none.</summary>
+    private IReadOnlyList<ActionPoint>? StrokeActions() {
+        foreach (AxisTrack track in _script?.Tracks ?? []) {
+            if (track.Axis.Equals(FunscriptAxisMap.RootAxisId, StringComparison.OrdinalIgnoreCase)) return track.Actions;
+        }
+
+        return null;
     }
 
     /// <summary>The same every run for the same <see cref="Seed"/>, and different for each axis.</summary>

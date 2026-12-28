@@ -344,6 +344,28 @@ turn the check off in Settings.
 script was saved over in place, or on a FAT32 or exFAT drive, which may not update folder
 dates.
 
+### Motion learned from your scripts
+
+Most scripts only move the stroke. **Motion** makes up movement for the other axes, and
+**Learned** motion takes it from your own multi-axis scripts:
+
+1. Open **Settings...** in the player, find the axis under **Motion** and click **Change...**.
+2. Set **Motion** to **Learned - moves from your own scripts**.
+3. Click **Learn from My Scripts**. This reads every funscript in the player's folders and
+   changes none of them. With thousands of scripts it takes around half a minute. You only do
+   it once, for all axes; do it again when you have added scripts worth learning from.
+4. Click **OK**, and set the other axes you want the same way.
+
+Learning keeps short passages, eight strokes long, where an axis clearly moves in time with
+the stroke. When an axis has no script, passages from scenes of similar speed and stroke
+length are played in time with the current script's strokes. Axes are given moves from the
+same passage where possible, so they work together. Movement is made smaller on strokes faster than
+the passage was written for.
+
+With no stroke script to follow, it runs at the pace set by **Stroke if no script**. For
+stronger or gentler movement, change the axis's **Scale**. The patterns are saved in
+`motion-patterns.json` next to the app; delete the file to forget them.
+
 ### Finding videos
 
 The list shows each video's **Length** and how many **Axes** its script has. Both are read
@@ -440,7 +462,7 @@ Device settings:
 | Raise DTR/RTS | Leave off. On many ESP32 boards, the SR6's included, it restarts the board |
 | Updates per second | How often positions are sent (default 60) |
 | Script offset | Positive sends positions earlier, to make up for a device that lags the picture |
-| Axes | Untick an axis to leave it alone; Min and Max limit how much of its travel a script uses |
+| Axes | Untick an axis to leave it alone; the slider's two bars limit how much of its travel a script uses, and **Preview**, shown while the device is connected, moves the axis by hand between them |
 
 After a start, a seek or a resume, the device is given 0.6 seconds to reach the script
 rather than being asked to jump there at once.

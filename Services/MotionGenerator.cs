@@ -20,8 +20,33 @@ public abstract class MotionGenerator
     /// <summary>The position after <paramref name="ms"/> milliseconds of motion.</summary>
     public double ValueAt(double ms) => Math.Clamp(Min + (Unit(Math.Max(0, ms)) * (Max - Min)), 0, 100);
 
+    /// <summary>
+    /// Whether the motion keeps time with the scene's stroke script, so that it is asked for by
+    /// script time, with <see cref="ValueAtScript"/>, rather than by how long it has run.
+    /// </summary>
+    public virtual bool FollowsScript => false;
+
+    /// <summary>The position at <paramref name="scriptMs"/> in the scene's script, for motion that follows it.</summary>
+    public double ValueAtScript(double scriptMs) => Math.Clamp(Min + (ScriptUnit(scriptMs) * (Max - Min)), 0, 100);
+
     /// <summary>The motion as a fraction, 0 to 1.</summary>
     protected abstract double Unit(double ms);
+
+    protected virtual double ScriptUnit(double scriptMs) => throw new NotSupportedException();
+
+    /// <summary>
+    /// Motion learned from scripts for <paramref name="axis"/>, or null when nothing was learned for
+    /// it. It follows <paramref name="stroke"/>, the scene's stroke script, when there is one.
+    /// </summary>
+    public static MotionGenerator? CreateLearned(MotionSettings settings, int seed, string axis, MotionPatternLibrary? patterns, IReadOnlyList<ActionPoint>? stroke = null) {
+        string code = axis.ToUpperInvariant();
+        List<MotionPhrase> phrases = [.. (patterns?.Phrases ?? []).Where(phrase => phrase.Axes.ContainsKey(code))];
+        if (phrases.Count == 0) return null;
+
+        // The stroke cannot follow itself: where it needs motion, it has no strokes.
+        bool follows = stroke is { Count: >= 2 } && code != FunscriptAxisMap.RootAxisId;
+        return new LearnedMotion(settings, seed, code, phrases, follows ? new StrokeClock(stroke!, settings.PeriodMs) : null);
+    }
 
     /// <summary>
     /// The generator <paramref name="settings"/> describe, or null when they describe none or one

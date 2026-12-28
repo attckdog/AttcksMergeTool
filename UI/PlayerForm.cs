@@ -293,7 +293,7 @@ public sealed partial class PlayerForm : Form
     }
 
     private void OpenSettings() {
-        using var dialog = new PlayerSettingsForm(Settings);
+        using var dialog = new PlayerSettingsForm(Settings, _settings().VideoExtensions, () => _runner?.Sync);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
         bool foldersChanged = !Settings.VideoFolders.SequenceEqual(dialog.Result.VideoFolders)
@@ -483,8 +483,8 @@ public sealed partial class PlayerForm : Form
     }
 
     /// <summary>
-    /// Reads the funscripts that axes loop as motion, in the background; until they are read, or
-    /// if one cannot be, that axis simply has no motion.
+    /// Reads the funscripts that axes loop as motion, and the learned patterns, in the background;
+    /// until they are read, or if one cannot be, that axis simply has no motion.
     /// </summary>
     private async void LoadLoopScripts(DeviceSync sync, PlayerSettings settings) {
         string[] paths = [.. settings.Axes
@@ -508,6 +508,15 @@ public sealed partial class PlayerForm : Form
         }
 
         sync.LoopScripts = loaded;
+
+        if (settings.Axes.Any(axis => axis.Enabled && axis.Motion.Kind == MotionKind.Learned)) {
+            string path = MergeOptions.ResolvePath(MotionPatternLibrary.DefaultFileName);
+            sync.Patterns = await Task.Run(() => MotionPatternLibrary.Load(path));
+
+            if (sync.Patterns is null) {
+                SetDeviceStatus("No motion patterns learned yet: use Learn from My Scripts in an axis's Motion settings.", Theme.ForLogLevel(LogLevel.Warning));
+            }
+        }
 
         if (unreadable.Count > 0) {
             SetDeviceStatus($"Motion script not usable (missing, unreadable or under two keyframes): {string.Join(", ", unreadable)}",

@@ -15,7 +15,10 @@ public enum MotionKind
     Curve,
 
     /// <summary>A funscript of its own, played round and round.</summary>
-    Script
+    Script,
+
+    /// <summary>Passages learned from the user's own multi-axis scripts, in time with the scene's strokes.</summary>
+    Learned
 }
 
 /// <summary>The wave a <see cref="MotionKind.Pattern"/> repeats.</summary>
@@ -57,7 +60,7 @@ public sealed class MotionSettings
 
     /// <summary>
     /// One cycle of a pattern or curve; for random motion, about the time between one random
-    /// position and the next.
+    /// position and the next; for learned motion, one stroke where there is none to follow.
     /// </summary>
     public int PeriodMs { get; set; } = 2000;
 
