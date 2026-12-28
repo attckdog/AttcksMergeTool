@@ -50,13 +50,13 @@ the last.
 
 ## Installation
 
-1. Download `AttcksMergeTool.exe` from the latest
+1. Download the `AttcksMergeTool` zip from the latest
    [release](https://github.com/attckdog/AttcksMergeTool/releases).
-2. Put it in a folder of its own. Its `Input` folder, settings and output are created
-   next to it.
-3. Run it.
+2. Extract all of it to a folder of its own. The `Input` folder, settings and output are
+   created there. Keep the `libvlc` folder next to the app: the player needs it.
+3. Run `AttcksMergeTool.exe`.
 
-The release is a single self-contained executable, so you don't need to install .NET.
+The app is self-contained, so you don't need to install .NET.
 
 ## How to use
 
@@ -486,8 +486,8 @@ dotnet build -c Release
 dotnet test AttcksMergeTool.Tests
 ```
 
-To produce the self-contained single-file build used for releases, publish with the
-included profile:
+To produce the self-contained build used for releases (the app plus its `libvlc` folder),
+publish with the included profile:
 
 ```
 dotnet publish -p:PublishProfile=FolderProfile
