@@ -74,7 +74,7 @@ public sealed class PlayerSettingsForm : Form
 
     private void BuildUi() {
         Text = "Player Settings";
-        Size = new Size(1220, 900);
+        Size = new Size(1340, 900);
         MinimumSize = new Size(700, 600);
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
@@ -101,12 +101,9 @@ public sealed class PlayerSettingsForm : Form
 
         AddHeading(grid, "Device (TCode over USB serial)");
 
-        var refresh = new Button {
+        var refresh = new ThemeButton {
             Text = "Refresh",
             AutoSize = true,
-            ForeColor = Color.White,
-            BackColor = Theme.SecondaryAction,
-            FlatStyle = FlatStyle.Flat,
             Margin = new Padding(0, 4, 0, 4)
         };
         refresh.Click += (_, _) => FillPorts(_cboPort.Text);
@@ -139,18 +136,16 @@ public sealed class PlayerSettingsForm : Form
         foreach (AxisRange axis in _settings.Axes) {
             string name = AxisNames.TryGetValue(axis.Axis, out string? friendly) ? $"{axis.Axis} {friendly}" : axis.Axis;
             CheckBox enabled = NewCheckBox(name);
-            enabled.Width = 100;
+            enabled.Width = LogicalToDeviceUnits(90);
             enabled.AutoSize = false;
+            enabled.Height = enabled.Font.Height + LogicalToDeviceUnits(6);
             enabled.Margin = new Padding(0, 13, 6, 6);
 
             var limits = new AxisLimitSlider { AccessibleName = $"{name} limits", Margin = new Padding(0, 0, 4, 4) };
-            var preview = new Button {
+            var preview = new ThemeButton {
                 Text = "Preview",
                 Width = 90,
                 Height = 30,
-                ForeColor = Color.White,
-                BackColor = Theme.SecondaryAction,
-                FlatStyle = FlatStyle.Flat,
                 Margin = new Padding(0, 10, 0, 0)
             };
 
@@ -163,7 +158,7 @@ public sealed class PlayerSettingsForm : Form
             enabled.CheckedChanged += (_, _) => UpdatePreviewButtons();
 
             _axisRows.Add(row);
-            AddWideRow(grid, Row(enabled, limits, preview, AxisCaption("Rest"), row.Rest,
+            AddWideRow(grid, CentredRow(enabled, limits, preview, AxisCaption("Rest"), row.Rest,
                 AxisCaption("Scale %"), row.Scale, AxisCaption("Max speed"), row.SpeedLimit, AxisCaption("Offset ms"), row.Offset, row.Invert));
         }
 
@@ -175,12 +170,9 @@ public sealed class PlayerSettingsForm : Form
             string name = AxisNames.TryGetValue(axis.Axis, out string? friendly) ? $"{axis.Axis} {friendly}" : axis.Axis;
 
             var summary = new Label { Text = MotionSummary(axis.Motion), AutoSize = true, Margin = new Padding(12, 8, 6, 0) };
-            var change = new Button {
+            var change = new ThemeButton {
                 Text = "Change...",
                 AutoSize = true,
-                ForeColor = Color.White,
-                BackColor = Theme.SecondaryAction,
-                FlatStyle = FlatStyle.Flat,
                 Margin = new Padding(0, 3, 0, 3)
             };
             change.Click += (_, _) => EditMotion(axis, name, summary);
@@ -193,7 +185,7 @@ public sealed class PlayerSettingsForm : Form
         var page = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
         page.Controls.Add(grid);
 
-        var ok = NewButton("OK", Theme.ConfirmAction);
+        var ok = NewButton("OK", Theme.PrimaryAction);
         ok.Click += (_, _) => {
             Save();
             DialogResult = DialogResult.OK;
@@ -205,13 +197,7 @@ public sealed class PlayerSettingsForm : Form
         AcceptButton = ok;
         CancelButton = cancel;
 
-        var bar = new FlowLayoutPanel {
-            Dock = DockStyle.Bottom,
-            Height = 55,
-            Padding = new Padding(10),
-            FlowDirection = FlowDirection.RightToLeft,
-            BackColor = Theme.Toolbar
-        };
+        var bar = new BarPanel(DockStyle.Bottom);
         bar.Controls.AddRange([ok, cancel]);
 
         Controls.Add(page);
@@ -449,6 +435,16 @@ public sealed class PlayerSettingsForm : Form
         }, 1, row);
     }
 
+    /// <summary>A row with each control in the middle of it, whatever their heights.</summary>
+    private static FlowLayoutPanel CentredRow(params Control[] controls) {
+        foreach (Control control in controls) {
+            control.Anchor = AnchorStyles.None;
+            control.Margin = new Padding(control.Margin.Left, 0, control.Margin.Right, 0);
+        }
+
+        return Row(controls);
+    }
+
     private static FlowLayoutPanel Row(params Control[] controls) {
         var panel = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
         panel.Controls.AddRange(controls);
@@ -495,13 +491,11 @@ public sealed class PlayerSettingsForm : Form
 
     private static Label AxisCaption(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(12, 15, 4, 0) };
 
-    private static Button NewButton(string caption, Color background) => new() {
+    private static Button NewButton(string caption, Color background) => new ThemeButton {
         Text = caption,
         AutoSize = true,
-        ForeColor = Color.White,
         BackColor = background,
-        FlatStyle = FlatStyle.Flat,
         Margin = new Padding(6, 0, 0, 0),
-        Padding = new Padding(10, 4, 10, 4)
+        Padding = new Padding(6, 0, 6, 0)
     };
 }

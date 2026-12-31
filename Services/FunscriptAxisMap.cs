@@ -17,6 +17,10 @@ public static class FunscriptAxisMap
         { "pitch", "R2" }
     };
 
+    /// <summary>The friendly name of an axis code, as used in file names: "twist" for R0. A code without one is its own name.</summary>
+    public static string AliasOf(string code) =>
+        Map.FirstOrDefault(entry => entry.Value.Equals(code, StringComparison.OrdinalIgnoreCase)).Key ?? code;
+
     /// <summary>
     /// Whether <paramref name="name"/>, an axis alias or code, is a movement axis other than
     /// the main stroke: surge, sway, twist, roll, pitch, or another L or R channel.

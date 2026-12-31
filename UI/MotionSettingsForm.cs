@@ -77,7 +77,7 @@ public sealed class MotionSettingsForm : Form
 
     private void BuildUi(string axisName) {
         Text = $"Motion - {axisName}";
-        Size = new Size(820, 700);
+        Size = new Size(820, 820);
         MinimumSize = new Size(640, 560);
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
@@ -117,7 +117,7 @@ public sealed class MotionSettingsForm : Form
         previewPanel.Controls.Add(_preview);
         previewPanel.Controls.Add(_previewHint);
 
-        var ok = NewButton("OK", Theme.ConfirmAction);
+        var ok = NewButton("OK", Theme.PrimaryAction);
         ok.Click += (_, _) => {
             Save();
             DialogResult = DialogResult.OK;
@@ -128,7 +128,7 @@ public sealed class MotionSettingsForm : Form
         AcceptButton = ok;
         CancelButton = cancel;
 
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 55, Padding = new Padding(10), FlowDirection = FlowDirection.RightToLeft, BackColor = Theme.Toolbar };
+        var bar = new BarPanel(DockStyle.Bottom);
         bar.Controls.AddRange([ok, cancel]);
 
         Controls.Add(previewPanel);
@@ -368,13 +368,11 @@ public sealed class MotionSettingsForm : Form
         Margin = new Padding(0, 4, 6, 4)
     };
 
-    private static Button NewButton(string caption, Color background) => new() {
+    private static Button NewButton(string caption, Color background) => new ThemeButton {
         Text = caption,
         AutoSize = true,
-        ForeColor = Color.White,
         BackColor = background,
-        FlatStyle = FlatStyle.Flat,
         Margin = new Padding(6, 0, 0, 0),
-        Padding = new Padding(10, 4, 10, 4)
+        Padding = new Padding(6, 0, 6, 0)
     };
 }

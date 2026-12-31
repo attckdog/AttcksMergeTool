@@ -12,7 +12,10 @@ public enum ScriptFilter
     AnyScript,
     MultiAxis,
     SingleAxis,
-    NoScript
+    NoScript,
+
+    /// <summary>More than one script to pick from.</summary>
+    SeveralScripts
 }
 
 public enum FlagFilter
@@ -76,6 +79,7 @@ public sealed class PlayerFilter
             ScriptFilter.MultiAxis => axes > 1,
             ScriptFilter.SingleAxis => axes == 1,
             ScriptFilter.NoScript => axes == 0,
+            ScriptFilter.SeveralScripts => item.Versions.Count > 1,
             _ => true
         };
 

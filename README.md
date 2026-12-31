@@ -62,6 +62,7 @@ The app is self-contained, so you don't need to install .NET.
 
 1. **Add your files.** Put the videos and their funscripts into the `Input` folder next to
    the app. Use **Open Input Folder** to jump there; it's created if it doesn't exist yet.
+   To use another folder, click **Input Folder...** above the video list.
    A video and its script must share a file name:
 
    ```
@@ -73,7 +74,7 @@ The app is self-contained, so you don't need to install .NET.
      SceneTwo.funscript
    ```
 
-2. **Refresh.** Click **Refresh Files**. Every detected video is listed with its length
+2. **Refresh.** Click **Refresh Files** above the video list. Every detected video is listed with its length
    and how many axes its scripts have.
 3. **Arrange.** Set the merge order with **Move Up** / **Move Down**, **Alphabetical** or
    **Random**.
@@ -87,9 +88,11 @@ The app is self-contained, so you don't need to install .NET.
 6. **Name the output.** Enter an **Output Name**.
 7. **Merge.** Click **Start Merge**. The log shows each step: the scripts are merged
    first, then each video is encoded, then everything is joined. Encoding is the slow
-   part; longer videos take longer.
+   part; longer videos take longer. To get just the script, click **Merge Funscript Only**:
+   it uses the same order and trims but encodes no video.
 8. **Collect the results.** When it finishes, **Open Export Folder** takes you to
-   `{Output Name}.mp4` and `{Output Name}.funscript`.
+   `{Output Name}.mp4` and `{Output Name}.funscript`. **View Funscript**, which appears in
+   the toolbar, shows the merged script's axes.
 
 You can **Cancel** a run at any time; temporary files are cleaned up either way.
 
@@ -257,7 +260,32 @@ be undone. Tick **Include subfolders** to check the already-sorted folders again
 whose multi-axis script has turned up since then moves across. The tool remembers its
 folders between launches.
 
-### Fix Script Names
+### Bulk Operations
+
+Works on many scripts at once, from one set of folders:
+
+- **Find Matches** renames scripts to match their videos.
+- **Find Alternates** adds other scripts to a video that already has one.
+- **Find Axis Files** merges separate axis files into the main script.
+
+Each one lists what it found first. Nothing is changed until you tick rows and click the button
+at the end of the row, which is named for the job.
+
+#### History and undo
+
+**History...** lists every run: when it was, what it did and to how many scripts. Select a run to
+see each script, and a script to see its files. **Undo Selected...** and **Undo Whole Run...** put
+them back as they were.
+
+- A script that has been changed, moved or renamed since is left alone, and the list says why. If
+  you merged a script and renamed it afterwards, undo the rename first.
+- Alternates added from the player aren't listed. Remove those in the player.
+- It's kept in `%LOCALAPPDATA%\AttcksMergeTool\History`, not beside the app, so updating or
+  rebuilding the app doesn't touch it. The folder also holds the only copies of the files from
+  before a merge, and is never cleared for you. Merges from before this was added are moved there
+  the first time you open History. Older renames are in `script-renames.csv` beside the app.
+
+#### Fixing script names
 
 A script is matched to a video only when the names are exactly the same. This tool finds
 videos with no script whose name is close to a script that belongs to no video, and renames
@@ -276,16 +304,48 @@ the script to match. It catches cases like these:
 3. Matches that differ only by punctuation or tags are checked for you. Looser ones are
    listed unchecked for you to decide. When two scripts fit equally well, both are shown and
    neither is checked. Point at a row to see the full paths and the new names.
-4. Click **Rename Checked**.
+4. To check a match by eye, select it and click **Compare...**, or double-click it. The video
+   plays with the script under it, as in the player, and the length of each is shown with how
+   far apart they are. Every file's name is listed, axis files included, along with everything
+   that is the same or different between the names. Click the script to jump to that moment.
+   **Next Match** goes through the list, and the check box chooses the match on show.
+5. Click **Rename Checked**.
 
 The script's per-axis files, such as `Scene.roll.funscript`, are renamed with it, so a
-multi-axis script stays complete. If a new name turns out to be taken, that script and its
+multi-axis script stays complete. A row marked *left behind* has files that may belong to the
+script but keep their old names: axis files in another folder, or files with an ending that
+isn't a known axis. **Warnings** lists axis files with no main script. If a new name turns out to be taken, that script and its
 axis files are all left as they were. Videos are never renamed.
 
 Sometimes the script already belongs to another video that differs only by tags, such as a
 second encode in another folder. Then the script is **copied** instead, so both videos have
-it. Every rename and copy is written to `script-renames.csv` beside the app, so it can be
-undone by hand.
+it.
+
+#### Finding alternate scripts
+
+**Find Alternates** lists scripts whose name is close to a video that already has one. These may
+be another author's version. If you duplicated a video to use a second script, that script is
+listed too. Check a match with **Compare...**, tick the ones you want and click **Add Checked**.
+You can then pick between them in the player; see [Alternate scripts](#alternate-scripts). No file is
+renamed, moved or copied, and a script of the same size as one the video has is taken for a copy
+and left out.
+
+#### Merging axis files into the main script
+
+**Find Axis Files** lists the scripts in the same folders that have separate axis files. Click
+**Merge Checked** to put those axes inside the main script, so there is one file per scene.
+
+- It merges surge, sway, twist, roll and pitch, and files named for a channel such as `.L1` or
+  `.V0`. Others, such as `.valve` or `.suck`, stay separate files.
+- An axis file in another folder is found too, as long as only one main script has its name.
+- Rows with a warning say what to look at when you point at them. Files whose name differs from
+  the main script's, or whose length doesn't fit it, are left unchecked for you to decide.
+  **View Script...** shows the main script with the axes it would get.
+- An axis that is already inside the main script is never replaced.
+- The separate axis files are removed. They are kept, with the main script as it was, so the
+  merge can be undone from **History...**.
+- A player that reads only separate axis files won't find the merged axes, so keep the files
+  apart if you use one.
 
 ### Script Viewer
 
@@ -330,7 +390,31 @@ one scene in sibling folders, each with its own script:
    Favorites folder, still finds its script.
 
 A video counts as multi-axis only if it has a movement axis besides the stroke. For names
-that are close but not the same, use **Tools > Fix Script Names**.
+that are close but not the same, use **Tools > Bulk Operations**.
+
+### Alternate scripts
+
+A video can have several scripts, for example by different authors, so there is no need to
+copy the video for each one. The player counts these as scripts of `Scene.mp4`:
+
+- **Named for it**: `Scene.funscript`, and any `Scene.{something}.funscript` where the
+  something isn't an axis, such as `Scene.easy.funscript` or `Scene.Bob.funscript`. Axis files
+  go with their own version: `Scene.Bob.roll.funscript` is the roll of `Scene.Bob.funscript`.
+- **The same name in another folder**, unless it is only a copy (the same size).
+- **Added by you**, whatever the name and wherever the file is. Click **Script ▾ > Add Alternate
+  Script...**, or right-click the video and use **Script**. The files stay where they are.
+  **Remove Alternate** undoes it. To find candidates, use **Find Alternates** in
+  **Tools > Bulk Operations**.
+
+While a video plays, **Script 1/3 ▾** in the toolbar picks between them, and **V** goes to the
+next one. The author is shown when the script names one. The video keeps playing, and the device
+is eased across to the new script. The player remembers the pick for each video, and merging a
+playlist uses it. Choose **Several scripts** in the filter to list these videos.
+
+An added script is remembered by its full path, for every video of that name. If you move or
+rename the script, add it again. Merging the `Input` folder doesn't use picks or added
+scripts. There, `Scene.Bob.funscript` still counts as an axis called `Bob`, so keep other
+versions out of that folder.
 
 ### Large libraries
 
@@ -366,6 +450,20 @@ With no stroke script to follow, it runs at the pace set by **Stroke if no scrip
 stronger or gentler movement, change the axis's **Scale**. The patterns are saved in
 `motion-patterns.json` next to the app; delete the file to forget them.
 
+#### Exporting it as funscripts
+
+To merge, edit or share learned motion, or use it in another player, write it to files: select
+one or more videos in the player's list, right-click and choose **Export Learned Motion...**.
+
+- Files such as `Scene.twist.funscript` are made beside the video's main script, for the axes
+  set to **Learned** in Settings, or for every learned axis if none is.
+- Axes that already have a script are left alone, and no file is ever replaced. To export an
+  axis again, delete its file first.
+- **Scale**, **Invert**, limits and the rest of an axis's device settings are not written into
+  the file. They apply when it is played, as with any script.
+- The files are tagged `generated-motion`, and **Learn from My Scripts** ignores them. A merge
+  carries the tag over, so the extra axes of a merged script made with them are ignored too.
+
 ### Finding videos
 
 The list shows each video's **Length** and how many **Axes** its script has. Both are read
@@ -376,7 +474,7 @@ video to sort by date modified or show it in its folder.
 Above the list you can narrow it down by:
 
 - **Name**: every word you type must appear in the name.
-- **Script**: any script, multi-axis, single-axis or no script.
+- **Script**: any script, multi-axis, single-axis, no script or several scripts.
 - **Flags**: favorites, flagged for delete, not flagged for delete, or unflagged.
 - **Length**: the shortest and longest length in minutes. Set 0 for no limit.
 
@@ -407,6 +505,24 @@ next video when one ends all follow it.
 - **Remove from Playlist** in the right-click menu takes videos out; the files aren't touched.
 - **Repeat Playlist** in the **Playlist ▾** menu starts again from the top after the last video.
 
+#### Merging a playlist
+
+**Playlist ▾ > Merge This Playlist** opens the playlist in the main window, in its order, with
+the output named after it. Arrange, trim and add audio as usual, then click **Start Merge**.
+
+- The videos and scripts are used where they are. Nothing is copied into the `Input` folder.
+- All of the playlist is included, whatever the search and filters hide. Videos with no
+  funscript are left out of the merge unless you turn off **Skip videos with no funscript** in
+  Options.
+- Two videos of the same name in different folders each keep their own script and trim.
+- **Refresh Files** picks up axis files added since. **Back to Input Folder** closes the playlist
+  and brings back the list you had before.
+
+Like other per-video settings, an open playlist is not remembered when the app closes. The
+playlist itself is; later changes to it show up when you merge it again.
+
+#### Searching within a playlist
+
 The search and filters still work on a playlist, and the status line says how many videos
 they hide. Clicking a column header doesn't sort a playlist. A video that isn't in the library
 just now, for example on an unplugged drive, stays in its playlists and comes back when the
@@ -419,7 +535,7 @@ Press **L** to mark the playing video as a favorite (★). Press **Delete** to f
 delete (✕). When nothing is playing, these act on the selected video, and pressing the key
 again removes the flag. **Delete Flagged...** lists the flagged videos, then sends them to the
 Recycle Bin together with any funscripts in the same folder. Scripts in your separate
-funscript folders are not touched.
+funscript folders are not touched, nor are scripts added to another video as an alternate.
 
 ### Keys
 
@@ -443,6 +559,7 @@ briefly over the picture.
 | F, F11 | Fullscreen |
 | Escape | Leave fullscreen, or give the keys back from the list or search box |
 | C | Show / hide the script |
+| V | Next script, for a video with several |
 | , / . | Script offset -25 / +25 ms |
 | Ctrl + D | Connect / disconnect the device |
 | H | Home the device |
@@ -476,7 +593,7 @@ Open **Options...** to change:
 
 | Tab | Settings |
 |---|---|
-| Paths & Tools | Input, temp, output and audio library folders; whether to scan subfolders of the input folder; locations of `ffmpeg` and `ffprobe` if they aren't on your `PATH` |
+| Paths & Tools | Temp, output and audio library folders; whether to scan subfolders of the input folder; locations of `ffmpeg` and `ffprobe` if they aren't on your `PATH` |
 | Encoding | NVENC on/off, AV1 or H.264, quality and presets, target resolution (default 1920x1080), frame rate (default 60), number of parallel encodes, audio bitrate/channels/sample rate |
 | Merge | Default output name, transition gaps on/off, maximum axis speed, whether to skip videos without a funscript, credits slides on/off, which file extensions count as video |
 | Application | Remember window size, scan on launch, warn before overwriting an existing output, log font size |

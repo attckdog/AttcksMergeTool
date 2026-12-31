@@ -176,6 +176,10 @@ public sealed class DeviceSync
             lock (_gate) {
                 _script = value;
                 _gaps.Clear();
+
+                // As after a seek: another script can be at the other end of the travel just now,
+                // and without this the device would be sent there at full speed.
+                _lastTarget = null;
             }
         }
     }

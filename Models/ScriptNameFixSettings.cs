@@ -1,6 +1,6 @@
 namespace AttcksMergeTool.Models;
 
-/// <summary>What the Fix Script Names tool looks through, remembered between uses.</summary>
+/// <summary>What the Bulk Operations tool looks through, remembered between uses.</summary>
 public sealed class ScriptNameFixSettings
 {
     /// <summary>Searched for videos with no script. Empty until first used, when the player's folders fill it.</summary>

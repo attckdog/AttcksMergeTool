@@ -15,7 +15,8 @@ namespace AttcksMergeTool.UI;
 /// </summary>
 /// <remarks>
 /// Split by concern: this file is the window, playback and the device; the library list,
-/// its filters and the flags are in <c>PlayerForm.Library.cs</c>, and the hotkeys in
+/// its filters and the flags are in <c>PlayerForm.Library.cs</c>, picking between a video's
+/// scripts in <c>PlayerForm.Scripts.cs</c>, and the hotkeys in
 /// <c>PlayerForm.Keys.cs</c>.
 /// </remarks>
 public sealed partial class PlayerForm : Form
@@ -60,16 +61,9 @@ public sealed partial class PlayerForm : Form
     private readonly CheckBox _chkShuffle = new() { Text = "Shuffle", AutoSize = true, TabStop = false, Margin = new Padding(8, 7, 3, 0) };
     private readonly Button _btnFullscreen = NewButton("Fullscreen");
 
-    private readonly TrackBar _seek = new() {
-        Dock = DockStyle.Fill,
-        Maximum = SeekScale,
-        TickStyle = TickStyle.None,
-        SmallChange = 10,
-        LargeChange = 100,
-        TabStop = false
-    };
+    private readonly ThemeSlider _seek = new() { Maximum = SeekScale, Anchor = AnchorStyles.Left | AnchorStyles.Right, AccessibleName = "Position" };
 
-    private readonly TrackBar _volume = new() { Width = 120, Maximum = 100, TickStyle = TickStyle.None, TabStop = false };
+    private readonly ThemeSlider _volume = new() { Maximum = 100, Anchor = AnchorStyles.Left, AccessibleName = "Volume" };
     private readonly Label _lblTime = new() { AutoSize = true, Margin = new Padding(8, 8, 8, 0), Font = Theme.LogFont };
 
     private readonly ScriptWaveformView _scriptView = new() { Dock = DockStyle.Fill };
@@ -81,9 +75,10 @@ public sealed partial class PlayerForm : Form
     };
 
     private readonly TableLayoutPanel _stage = new() { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
-    private readonly FlowLayoutPanel _toolbar = new() { Dock = DockStyle.Top, Height = 48, Padding = new Padding(8), WrapContents = false };
+    private readonly BarPanel _toolbar = new(DockStyle.Top) { WrapContents = false };
     private readonly System.Windows.Forms.Timer _uiTimer = new() { Interval = 50 };
 
+    private readonly Action<MergeProject> _openMergeProject;
     private PlayerItem? _current;
     private ScriptOverview? _overview;
     private Media? _media;
@@ -95,11 +90,14 @@ public sealed partial class PlayerForm : Form
     private bool _seeking;
     private bool _fullscreen;
     private FormWindowState _windowedState;
+    private Rectangle _windowedBounds;
 
     /// <param name="settings">The live settings. Read through a function because the options dialog replaces them.</param>
     /// <param name="saveSettings">Writes the settings to disk.</param>
-    public PlayerForm(Func<AppSettings> settings, Action saveSettings) {
+    /// <param name="openMergeProject">Opens a playlist in the main window, to be merged.</param>
+    public PlayerForm(Func<AppSettings> settings, Action saveSettings, Action<MergeProject> openMergeProject) {
         _settings = settings;
+        _openMergeProject = openMergeProject;
         _saveSettings = saveSettings;
 
         Core.Initialize();
@@ -168,11 +166,15 @@ public sealed partial class PlayerForm : Form
         _split.Panel1.Controls.Add(BuildLibraryPanel());
         _split.Panel2.Controls.Add(_stage);
 
-        _toolbar.BackColor = Theme.Toolbar;
-        _toolbar.Controls.AddRange([_btnSettings, _btnRescan, _btnConnect, _btnHome, _lblDevice, _chkShowScript, _btnKeys, _lblMessage]);
+        _toolbar.Controls.AddRange([_btnConnect, _btnHome, _lblDevice]);
+        _toolbar.AddSeparator();
+        _toolbar.Controls.AddRange([_btnRescan, _chkShowScript, _btnScript]);
+        _toolbar.AddSeparator();
+        _toolbar.Controls.AddRange([_btnKeys, _btnSettings, _lblMessage]);
 
         foreach (Control control in _toolbar.Controls) control.TabStop = false;
 
+        BuildScriptPicker();
         _btnSettings.Click += (_, _) => OpenSettings();
         _btnRescan.Click += async (_, _) => await ScanAsync(full: true);
         _btnConnect.Click += (_, _) => ToggleDevice();
@@ -209,8 +211,7 @@ public sealed partial class PlayerForm : Form
         for (int i = 0; i < 10; i++) bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         bar.ColumnStyles[6] = new ColumnStyle(SizeType.Percent, 100);
 
-        _seek.BackColor = Theme.Toolbar;
-        _volume.BackColor = Theme.Toolbar;
+        _volume.Width = LogicalToDeviceUnits(90);
 
         _btnPrevious.Click += (_, _) => PlayRelative(-1);
         _btnPlay.Click += (_, _) => TogglePlay();
@@ -239,17 +240,20 @@ public sealed partial class PlayerForm : Form
         };
 
         bar.Controls.AddRange([_btnPrevious, _btnPlay, _btnStop, _btnNext, _chkShuffle, _lblTime, _seek,
-            new Label { Text = "Vol", AutoSize = true, Margin = new Padding(8, 8, 0, 0) }, _volume, _btnFullscreen]);
+            new Label { Text = "Volume", AutoSize = true, Margin = new Padding(8, 0, 0, 0) }, _volume, _btnFullscreen]);
+
+        // Every control in the middle of the strip, whatever its height.
+        foreach (Control control in bar.Controls) {
+            control.Margin = new Padding(control.Margin.Left, 2, control.Margin.Right, 2);
+            if (control != _seek) control.Anchor = AnchorStyles.Left;
+        }
 
         return bar;
     }
 
-    private static Button NewButton(string caption) => new() {
+    private static Button NewButton(string caption) => new ThemeButton {
         Text = caption,
         AutoSize = true,
-        ForeColor = Color.White,
-        BackColor = Theme.SecondaryAction,
-        FlatStyle = FlatStyle.Flat,
         Margin = new Padding(3, 2, 3, 2)
     };
 
@@ -319,10 +323,7 @@ public sealed partial class PlayerForm : Form
 
         _current = item;
         _shuffle.Record(item.VideoPath);
-        _overview = null;
-        _scriptView.Overview = null;
-        _scriptView.EmptyMessage = item.Scene is null ? "No funscript for this video." : "Reading script...";
-        if (_runner is { } runner) runner.Sync.Script = null;
+        UpdateScriptButton();
 
         Text = $"Player - {item.Name}";
         FillList();
@@ -336,6 +337,16 @@ public sealed partial class PlayerForm : Form
         // The keys belong to the player once something is playing, not to the list.
         ActiveControl = null;
 
+        ShowScriptOf(item);
+        ReadAuthors(item);
+    }
+
+    private void ShowScriptOf(PlayerItem item) {
+        _overview = null;
+        _scriptView.Overview = null;
+        _scriptView.EmptyMessage = item.Scene is null ? "No funscript for this video." : "Reading script...";
+        if (_runner is { } runner) runner.Sync.Script = null;
+
         if (item.Scene is { } scene) LoadScript(item, scene);
     }
 
@@ -348,6 +359,9 @@ public sealed partial class PlayerForm : Form
 
         // By path: a library scan finishing meanwhile swaps in a new item for the same video.
         if (_current is not { } current || !SamePath(current, item)) return;
+
+        // Another script was picked meanwhile, and may have been read first.
+        if (!string.Equals(current.ScriptKey, ScriptVersion.KeyOf(scene), StringComparison.OrdinalIgnoreCase)) return;
 
         _overview = overview;
         if (_runner is { } active) active.Sync.Script = overview;
@@ -583,11 +597,16 @@ public sealed partial class PlayerForm : Form
 
         if (_fullscreen) {
             _windowedState = WindowState;
+            _windowedBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             WindowState = FormWindowState.Normal;
             FormBorderStyle = FormBorderStyle.None;
             WindowState = FormWindowState.Maximized;
         } else {
+            // Through a normal window at its old size: changing the border while maximized makes
+            // the full screen the size to go back to.
+            WindowState = FormWindowState.Normal;
             FormBorderStyle = FormBorderStyle.Sizable;
+            Bounds = _windowedBounds;
             WindowState = _windowedState;
         }
 

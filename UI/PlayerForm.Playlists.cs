@@ -52,15 +52,14 @@ public sealed partial class PlayerForm
     }
 
     private void BuildPlaylistMenu() {
-        _playlistMenu.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColors());
-        _playlistMenu.BackColor = Theme.Toolbar;
-        _playlistMenu.ForeColor = Theme.Text;
+        Theme.StyleMenu(_playlistMenu);
 
         var create = new ToolStripMenuItem("New Playlist...");
         var fromShown = new ToolStripMenuItem("New Playlist from Shown Videos...");
         var rename = new ToolStripMenuItem("Rename...");
         var shuffle = new ToolStripMenuItem("Shuffle Order");
         var repeat = new ToolStripMenuItem("Repeat Playlist") { CheckOnClick = true };
+        var merge = new ToolStripMenuItem("Merge This Playlist");
         var delete = new ToolStripMenuItem("Delete Playlist...");
 
         create.Click += (_, _) => CreatePlaylist([]);
@@ -71,15 +70,17 @@ public sealed partial class PlayerForm
             Settings.RepeatPlaylist = repeat.Checked;
             _saveSettings();
         };
+        merge.Click += (_, _) => MergePlaylist();
         delete.Click += (_, _) => DeletePlaylist();
 
-        _playlistMenu.Items.AddRange([create, fromShown, new ToolStripSeparator(), rename, shuffle, repeat, new ToolStripSeparator(), delete]);
+        _playlistMenu.Items.AddRange([create, fromShown, new ToolStripSeparator(), rename, shuffle, repeat, new ToolStripSeparator(), merge, new ToolStripSeparator(), delete]);
 
         _playlistMenu.Opening += (_, _) => {
             bool active = ActivePlaylist is not null;
             fromShown.Enabled = _shown.Count > 0;
             rename.Enabled = active;
             shuffle.Enabled = active && ActivePlaylist!.Videos.Count > 1;
+            merge.Enabled = active && ActivePlaylist!.Videos.Count > 0;
             delete.Enabled = active;
             repeat.Checked = Settings.RepeatPlaylist;
         };

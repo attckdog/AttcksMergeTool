@@ -27,7 +27,7 @@ public sealed partial class PlayerForm
 
     private readonly TextBox _txtFilter = NewFilterTextBox();
 
-    private readonly ComboBox _cboScript = NewFilterCombo("All scripts", "Any script", "Multi-axis", "Single-axis", "No script");
+    private readonly ComboBox _cboScript = NewFilterCombo("All scripts", "Any script", "Multi-axis", "Single-axis", "No script", "Several scripts");
     private readonly ComboBox _cboFlags = NewFilterCombo("All videos", "Favorites", "Flagged for delete", "Not flagged for delete", "Unflagged");
     private readonly NumericUpDown _numMinMinutes = NewMinutes();
     private readonly NumericUpDown _numMaxMinutes = NewMinutes();
@@ -98,8 +98,7 @@ public sealed partial class PlayerForm
         _lstVideos.ItemActivate += (_, _) => PlaySelected();
         _lstVideos.ColumnClick += (_, e) => SortBy(e.Column);
         _lstVideos.DrawColumnHeader += DrawHeader;
-        _lstVideos.DrawItem += (_, e) => e.DrawDefault = true;
-        _lstVideos.DrawSubItem += (_, e) => e.DrawDefault = true;
+        _lstVideos.DrawItem += (_, e) => Theme.DrawRow(e, inset: 4);
 
         BuildListMenu();
 
@@ -227,21 +226,11 @@ public sealed partial class PlayerForm
 
     /// <summary>The header in the dark palette, with the sorted column marked.</summary>
     private void DrawHeader(object? sender, DrawListViewColumnHeaderEventArgs e) {
-        using var background = new SolidBrush(Theme.Toolbar);
-        e.Graphics.FillRectangle(background, e.Bounds);
-
         string text = e.Header?.Text ?? string.Empty;
         // A playlist is in its own order, so no column is sorted.
         if (ActivePlaylist is null && SortOf(e.ColumnIndex) == Filter.Sort && e.ColumnIndex != FlagsColumn) text += Filter.Descending ? " \u25BC" : " \u25B2";
 
-        TextFormatFlags alignment = e.Header?.TextAlign switch {
-            HorizontalAlignment.Right => TextFormatFlags.Right,
-            HorizontalAlignment.Center => TextFormatFlags.HorizontalCenter,
-            _ => TextFormatFlags.Left
-        };
-
-        TextRenderer.DrawText(e.Graphics, text, _lstVideos.Font, Rectangle.Inflate(e.Bounds, -4, 0), Theme.MutedText,
-            alignment | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        Theme.DrawColumnHeader(e, text, _lstVideos.Font, inset: 4);
     }
 
     private static PlayerSort? SortOf(int column) => column switch {
@@ -274,9 +263,7 @@ public sealed partial class PlayerForm
     }
 
     private void BuildListMenu() {
-        _listMenu.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColors());
-        _listMenu.BackColor = Theme.Toolbar;
-        _listMenu.ForeColor = Theme.Text;
+        Theme.StyleMenu(_listMenu);
 
         var play = new ToolStripMenuItem("Play");
         var favorite = new ToolStripMenuItem("Favorite") { ShortcutKeyDisplayString = "L" };
@@ -305,8 +292,13 @@ public sealed partial class PlayerForm
         moveUp.Click += (_, _) => MoveInPlaylist(-1);
         moveDown.Click += (_, _) => MoveInPlaylist(1);
 
-        _listMenu.Items.AddRange([play, new ToolStripSeparator(), favorite, delete, new ToolStripSeparator(),
-            addToPlaylist, removeFromPlaylist, moveUp, moveDown, playlistSeparator, show, sortModified]);
+        var export = new ToolStripMenuItem("Export Learned Motion...");
+        export.Click += async (_, _) => await ExportLearnedMotionAsync();
+
+        var script = new ToolStripMenuItem("Script");
+
+        _listMenu.Items.AddRange([play, script, new ToolStripSeparator(), favorite, delete, new ToolStripSeparator(),
+            addToPlaylist, removeFromPlaylist, moveUp, moveDown, playlistSeparator, export, show, sortModified]);
 
         _listMenu.Opening += (_, e) => {
             if (SelectedItem is not { } item) {
@@ -317,9 +309,12 @@ public sealed partial class PlayerForm
             bool inPlaylist = ActivePlaylist is not null;
             bool single = _lstVideos.SelectedItems.Count == 1;
 
+            export.Enabled = !_exporting;
             favorite.Checked = _favorites.Contains(item.VideoPath);
             delete.Checked = _deleteFlags.Contains(item.VideoPath);
 
+            script.Enabled = single;
+            FillScriptMenu(script.DropDownItems, item);
             FillAddToPlaylistMenu(addToPlaylist);
             removeFromPlaylist.Visible = inPlaylist;
             moveUp.Visible = inPlaylist;
@@ -461,11 +456,12 @@ public sealed partial class PlayerForm
 
     /// <summary>Puts a scan's videos in the list, keeping what is already known about them.</summary>
     private void ApplyScan(PlayerLibraryScan scan) {
-        _items = [.. scan.Items];
+        // With the scripts picked as they are now: one may have been picked while it ran.
+        _items = [.. scan.Items.Select(item => PlayerLibrary.WithVersions(item, item.Versions, Settings))];
         _files = scan.Files;
 
         // The scan made new items; the one playing is still the one playing.
-        if (_current is { } current) _current = _items.FirstOrDefault(item => SamePath(item, current)) ?? current;
+        if (_current is { } current) SetCurrent(_items.FirstOrDefault(item => SamePath(item, current)) ?? current);
 
         var paths = new HashSet<string>(_items.Select(item => item.VideoPath), StringComparer.OrdinalIgnoreCase);
         foreach (string gone in _details.Keys.Where(path => !paths.Contains(path)).ToList()) _details.TryRemove(gone, out _);
@@ -520,16 +516,18 @@ public sealed partial class PlayerForm
 
         var row = new ListViewItem([item.Name, length, axes == 0 ? "-" : axes.ToString(), (favorite ? FavoriteMark : "") + (delete ? DeleteMark : "")]) {
             Tag = item,
-            ToolTipText = item.VideoPath,
+            ToolTipText = item.Versions.Count > 1
+                ? $"{item.VideoPath}\n{item.Versions.Count} scripts:\n{string.Join("\n", item.Versions.Select(version => "    " + LabelOf(item, version)))}"
+                : item.VideoPath,
             UseItemStyleForSubItems = false
         };
 
         Color text = delete ? Theme.MissingValue : item == _current ? Theme.Link : Theme.Text;
         row.ForeColor = text;
         row.SubItems[NameColumn].ForeColor = text;
-        row.SubItems[FlagsColumn].ForeColor = delete ? Theme.MissingValue : Color.Gold;
+        row.SubItems[FlagsColumn].ForeColor = delete ? Theme.MissingValue : Theme.Warning;
         row.SubItems[LengthColumn].ForeColor = details is null ? Theme.MutedText : text;
-        row.SubItems[AxesColumn].ForeColor = axes > 1 ? Color.LimeGreen : axes == 0 ? Theme.MutedText : text;
+        row.SubItems[AxesColumn].ForeColor = axes > 1 ? Theme.Success : axes == 0 ? Theme.MutedText : text;
 
         return row;
     }
@@ -714,7 +712,7 @@ public sealed partial class PlayerForm
             return;
         }
 
-        List<string> scripts = [.. doomed.SelectMany(CompanionScripts)];
+        List<string> scripts = [.. doomed.SelectMany(item => PlayerLibrary.ScriptsDeletedWith(item, Settings.Alternates))];
         long bytes = doomed.Sum(item => new FileInfo(item.VideoPath).Length);
 
         string list = string.Join("\n", doomed.Take(15).Select(item => "  " + item.Name)) + (doomed.Count > 15 ? $"\n  ...and {doomed.Count - 15} more" : string.Empty);
@@ -743,12 +741,13 @@ public sealed partial class PlayerForm
             try {
                 FileSystem.DeleteFile(item.VideoPath, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
 
-                foreach (string script in CompanionScripts(item)) {
+                foreach (string script in PlayerLibrary.ScriptsDeletedWith(item, Settings.Alternates)) {
                     if (File.Exists(script)) FileSystem.DeleteFile(script, UIOption.OnlyErrorDialogs, RecycleOption.SendToRecycleBin);
                 }
 
                 _deleteFlags.Remove(item.VideoPath);
                 _favorites.Remove(item.VideoPath);
+                Settings.ScriptChoices.Remove(item.VideoPath);
                 _items.Remove(item);
                 deleted++;
             } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException) {
@@ -768,15 +767,5 @@ public sealed partial class PlayerForm
         }
 
         ShowMessage($"Sent {deleted} video{(deleted == 1 ? "" : "s")} to the Recycle Bin.");
-    }
-
-    /// <summary>The video's funscripts that sit in its own folder.</summary>
-    private static IEnumerable<string> CompanionScripts(PlayerItem item) {
-        if (item.Scene is not { } scene) return [];
-
-        string? folder = Path.GetDirectoryName(item.VideoPath);
-
-        return scene.SiblingScriptPaths.Prepend(scene.MainScriptPath).OfType<string>()
-            .Where(script => string.Equals(Path.GetDirectoryName(script), folder, StringComparison.OrdinalIgnoreCase));
     }
 }

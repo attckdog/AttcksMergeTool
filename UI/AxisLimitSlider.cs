@@ -16,10 +16,12 @@ public sealed class AxisLimitSlider : Control
     private enum Part { Min, Max, Marker }
 
     private const int Side = 14;
-    private const int TrackY = 24;
     private const int BarHeight = 18;
     private const int BarWidth = 6;
-    private const int MarkerY = 41;
+
+    // Below the two values, however tall the system text size makes them.
+    private int TrackY => Font.Height + (BarHeight / 2);
+    private int MarkerY => TrackY + 17;
 
     private int _min;
     private int _max = 100;
@@ -32,7 +34,7 @@ public sealed class AxisLimitSlider : Control
         SetStyle(ControlStyles.Selectable | ControlStyles.ResizeRedraw, true);
         DoubleBuffered = true;
         TabStop = true;
-        Size = new Size(250, 50);
+        Size = new Size(250, TrackY + 26);
         BackColor = Theme.Window;
         ForeColor = Theme.Text;
         AccessibleRole = AccessibleRole.Slider;
@@ -211,7 +213,7 @@ public sealed class AxisLimitSlider : Control
 
         float x = XOf(_marker);
         PointF[] pointer = [new(x, MarkerY - 9), new(x + 7, MarkerY + 5), new(x - 7, MarkerY + 5)];
-        using var fill = new SolidBrush(Color.Orange);
+        using var fill = new SolidBrush(Theme.Warning);
         g.FillPolygon(fill, pointer);
 
         if (Focused && _active == Part.Marker) {

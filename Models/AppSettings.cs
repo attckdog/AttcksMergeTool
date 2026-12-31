@@ -181,7 +181,7 @@ public sealed class AppSettings
     /// <summary>What the Sort Videos by Script tool was last set up with.</summary>
     public VideoSortSettings VideoSort { get; set; } = new();
 
-    /// <summary>What the Fix Script Names tool was last set up with.</summary>
+    /// <summary>What the Bulk Operations tool was last set up with.</summary>
     public ScriptNameFixSettings NameFix { get; set; } = new();
 
     /// <summary>The player's folders and device.</summary>

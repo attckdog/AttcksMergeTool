@@ -140,7 +140,10 @@ public sealed class MotionPatternLibrary
 
         await Parallel.ForEachAsync(Enumerable.Range(0, scenes.Count), options, async (i, token) => {
             ScriptOverview overview = await ScriptAnalysis.LoadAsync(scenes[i], token);
-            found[i] = (KeyOf(overview.Tracks), PhrasesOf(overview.Tracks));
+            
+            // Motion made up from these patterns would only teach them back to themselves.
+            List<AxisTrack> tracks = [.. overview.Tracks.Where(track => !track.Generated)];
+            found[i] = (KeyOf(tracks), PhrasesOf(tracks));
 
             int now = Interlocked.Increment(ref done);
             if (now % 50 == 0 || now == scenes.Count) progress?.Report(new PatternLearningProgress(now, scenes.Count));

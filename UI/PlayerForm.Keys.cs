@@ -117,6 +117,9 @@ public sealed partial class PlayerForm
             case PlayerCommand.ToggleScript:
                 _chkShowScript.Checked = !_chkShowScript.Checked;
                 break;
+            case PlayerCommand.NextScript:
+                NextScript();
+                break;
             case PlayerCommand.OffsetDown:
                 ChangeOffset(-PlayerHotkeys.OffsetStepMs);
                 break;

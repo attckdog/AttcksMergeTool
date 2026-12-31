@@ -29,12 +29,9 @@ public sealed class ScriptViewerPanel : Panel
         BackColor = Theme.Window;
         AllowDrop = allowBrowsing;
 
-        var open = new Button {
+        var open = new ThemeButton {
             Text = "Open...",
             AutoSize = true,
-            ForeColor = Color.White,
-            BackColor = Theme.SecondaryAction,
-            FlatStyle = FlatStyle.Flat,
             Margin = new Padding(0, 4, 4, 4)
         };
         open.Click += async (_, _) => await BrowseAsync();

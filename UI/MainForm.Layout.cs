@@ -10,15 +10,20 @@ public sealed partial class MainForm
 {
     // Top toolbar. The encoding switches used to live here; they are settings now, so they
     // sit in OptionsForm where they persist instead of resetting on every launch.
-    private readonly TextBox _txtOutputName = new() { Text = MergeOptions.DefaultOutputName, Width = 200, Margin = new Padding(0, 3, 15, 0) };
-    private readonly Button _btnStart = new() { Text = "Start Merge", ForeColor = Color.White, FlatStyle = FlatStyle.Flat, AutoSize = true };
-    private readonly Button _btnCancel = new() { Text = "Cancel", ForeColor = Color.White, FlatStyle = FlatStyle.Flat, AutoSize = true, Enabled = false, Margin = new Padding(5, 3, 5, 0) };
-    private readonly Button _btnRefresh = new() { Text = "Refresh Files", ForeColor = Color.White, FlatStyle = FlatStyle.Flat, AutoSize = true, Margin = new Padding(10, 3, 5, 0) };
-    private readonly Button _btnOpenInput = new() { Text = "Open Input Folder", ForeColor = Color.White, FlatStyle = FlatStyle.Flat, AutoSize = true, Margin = new Padding(5, 3, 5, 0) };
-    private readonly Button _btnOpenOutput = new() { Text = "Open Export Folder", ForeColor = Color.White, FlatStyle = FlatStyle.Flat, AutoSize = true, Margin = new Padding(5, 3, 5, 0) };
-    private readonly Button _btnOptions = new() { Text = "Options...", ForeColor = Color.White, FlatStyle = FlatStyle.Flat, AutoSize = true, Margin = new Padding(5, 3, 5, 0) };
-    private readonly Button _btnTools = new() { Text = "Tools...", ForeColor = Color.White, FlatStyle = FlatStyle.Flat, AutoSize = true, Margin = new Padding(5, 3, 5, 0) };
-    private readonly Button _btnPlayer = new() { Text = "Player...", ForeColor = Color.White, FlatStyle = FlatStyle.Flat, AutoSize = true, Margin = new Padding(5, 3, 5, 0) };
+    private readonly TextBox _txtOutputName = new() { Text = MergeOptions.DefaultOutputName, Width = 200, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0, 0, 10, 0) };
+    private readonly Button _btnStart = new ThemeButton { Text = "Start Merge", AutoSize = true };
+    private readonly Button _btnMergeScript = new ThemeButton { Text = "Merge Funscript Only", AutoSize = true };
+    private readonly Button _btnCancel = new ThemeButton { Text = "Cancel", AutoSize = true, Enabled = false };
+
+    /// <summary>Shown once a job has written a merged funscript, and hidden again by the next job.</summary>
+    private readonly Button _btnViewMerged = new ThemeButton { Text = "View Funscript", AutoSize = true, Visible = false };
+
+    private readonly Button _btnRefresh = new ThemeButton { Text = "Refresh Files", AutoSize = true, Margin = new Padding(0, 0, 0, 5) };
+    private readonly Button _btnOpenInput = new ThemeButton { Text = "Open Input Folder", AutoSize = true };
+    private readonly Button _btnOpenOutput = new ThemeButton { Text = "Open Export Folder", AutoSize = true };
+    private readonly Button _btnOptions = new ThemeButton { Text = "Options...", AutoSize = true };
+    private readonly Button _btnTools = new ThemeButton { Text = "Tools...", AutoSize = true };
+    private readonly Button _btnPlayer = new ThemeButton { Text = "Player...", AutoSize = true };
 
     /// <summary>
     /// Splits the log from the side panel. The side panel is the fixed half, so widening the
@@ -57,7 +62,7 @@ public sealed partial class MainForm
         HeaderStyle = ColumnHeaderStyle.Nonclickable,
         OwnerDraw = true,
         BorderStyle = BorderStyle.FixedSingle,
-        ForeColor = Color.White
+        ForeColor = Theme.Text
     };
 
     // Right-click menu on a video row. The toggle's text is set as the menu opens, to whichever
@@ -71,29 +76,29 @@ public sealed partial class MainForm
 
     // Merge order. The list's order is the concat order, so these decide where each scene
     // lands in the merged video and its script.
-    private readonly Button _btnMoveUp = new() { Text = "Move Up", ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
-    private readonly Button _btnMoveDown = new() { Text = "Move Down", ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
-    private readonly Button _btnShuffleOrder = new() { Text = "Random", ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
-    private readonly Button _btnSortOrder = new() { Text = "Alphabetical", ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+    private readonly Button _btnMoveUp = new ThemeButton { Text = "Move Up" };
+    private readonly Button _btnMoveDown = new ThemeButton { Text = "Move Down" };
+    private readonly Button _btnShuffleOrder = new ThemeButton { Text = "Random" };
+    private readonly Button _btnSortOrder = new ThemeButton { Text = "Alphabetical" };
 
-    private readonly CheckBox _chkEnableTrim = new() { Text = "Enable Trimming", Dock = DockStyle.Top, Height = 30 };
-    private readonly NumericUpDown _numStart = new() { Dock = DockStyle.Left, Width = 120, DecimalPlaces = 3, Maximum = MaxTrimSeconds };
-    private readonly NumericUpDown _numEnd = new() { Dock = DockStyle.Left, Width = 120, DecimalPlaces = 3, Maximum = MaxTrimSeconds };
+    private readonly CheckBox _chkEnableTrim = new() { Text = "Enable Trimming", AutoSize = true, Anchor = AnchorStyles.Left };
+    private readonly NumericUpDown _numStart = NewSectionNumeric(0, MaxTrimSeconds, 0, decimals: 3, increment: 1);
+    private readonly NumericUpDown _numEnd = NewSectionNumeric(0, MaxTrimSeconds, 0, decimals: 3, increment: 1);
 
     // Injected audio. Edited like the trim: the controls show the selected video's settings,
     // and nothing reaches it until one of the Apply buttons is pressed.
     private readonly Label _lblVoiceSummary = new() { Dock = DockStyle.Top, Height = 28, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
-    private readonly Button _btnChooseVoice = new() { Text = "Choose Folders...", ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
-    private readonly Button _btnClearVoice = new() { Text = "Clear", ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
-    private readonly NumericUpDown _numVoiceVolume = NewVoiceNumeric(0, 400, VoiceInjection.DefaultVoiceVolumePercent, decimals: 0, increment: 10);
-    private readonly NumericUpDown _numOriginalVolume = NewVoiceNumeric(0, 200, VoiceInjection.DefaultOriginalVolumePercent, decimals: 0, increment: 10);
-    private readonly NumericUpDown _numGapMin = NewVoiceNumeric(0, 600, VoiceInjection.DefaultMinGapSeconds, decimals: 1, increment: 0.5M);
-    private readonly NumericUpDown _numGapMax = NewVoiceNumeric(0, 600, VoiceInjection.DefaultMaxGapSeconds, decimals: 1, increment: 0.5M);
-    private readonly Button _btnApplyVoice = new() { Text = "Apply to Selected", ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
-    private readonly Button _btnApplyVoiceAll = new() { Text = "Apply to All", ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+    private readonly Button _btnChooseVoice = new ThemeButton { Text = "Choose Folders..." };
+    private readonly Button _btnClearVoice = new ThemeButton { Text = "Clear" };
+    private readonly NumericUpDown _numVoiceVolume = NewSectionNumeric(0, 400, VoiceInjection.DefaultVoiceVolumePercent, decimals: 0, increment: 10);
+    private readonly NumericUpDown _numOriginalVolume = NewSectionNumeric(0, 200, VoiceInjection.DefaultOriginalVolumePercent, decimals: 0, increment: 10);
+    private readonly NumericUpDown _numGapMin = NewSectionNumeric(0, 600, VoiceInjection.DefaultMinGapSeconds, decimals: 1, increment: 0.5M);
+    private readonly NumericUpDown _numGapMax = NewSectionNumeric(0, 600, VoiceInjection.DefaultMaxGapSeconds, decimals: 1, increment: 0.5M);
+    private readonly Button _btnApplyVoice = new ThemeButton { Text = "Apply to Selected" };
+    private readonly Button _btnApplyVoiceAll = new ThemeButton { Text = "Apply to All" };
 
     // Output
-    private readonly RichTextBox _txtLog = new() { Dock = DockStyle.Fill, ForeColor = Color.LightGray, ReadOnly = true, Font = Theme.LogFont };
+    private readonly RichTextBox _txtLog = new() { Dock = DockStyle.Fill, ForeColor = Theme.Text, BorderStyle = BorderStyle.None, ReadOnly = true, Font = Theme.LogFont };
     private readonly ProgressBar _progressBar = new() { Dock = DockStyle.Bottom, Height = 25, Style = ProgressBarStyle.Continuous, Visible = false };
 
     private readonly ToolTip _toolTip = new() {
@@ -110,7 +115,7 @@ public sealed partial class MainForm
     private static readonly Size PreferredWindowSize = new(2000, 1300);
 
     /// <summary>24 hours, the practical ceiling for a trim timestamp.</summary>
-    private const decimal MaxTrimSeconds = 86400;
+    private const int MaxTrimSeconds = 86400;
 
     /// <summary>
     /// Narrowest the log half may be squeezed to. The log wraps at whatever width it is given,
@@ -128,13 +133,13 @@ public sealed partial class MainForm
     private const int VoiceColumn = 5;
 
     /// <summary>Blank space at each edge of a cell, so its text does not touch its neighbour.</summary>
-    private const int CellInset = 2;
+    private const int CellInset = 5;
 
     /// <summary>
     /// What a measured column adds to its widest string: the inset above at both edges, and
     /// enough slack that a header does not sit flush against the column that follows it.
     /// </summary>
-    private const int CellPadding = (2 * CellInset) + 8;
+    private const int CellPadding = (2 * CellInset) + 4;
 
     /// <summary>
     /// The measured columns together. Read back off the columns rather than tracked
@@ -156,18 +161,18 @@ public sealed partial class MainForm
 
         _lstVideos.BackColor = Theme.Well;
         _txtLog.BackColor = Theme.Well;
+
+        foreach (Control input in new Control[] { _txtOutputName, _numStart, _numEnd, _numVoiceVolume, _numOriginalVolume, _numGapMin, _numGapMax }) {
+            input.BackColor = Theme.Field;
+            input.ForeColor = Theme.Text;
+        }
+
         _btnStart.BackColor = Theme.PrimaryAction;
         _btnCancel.BackColor = Theme.DestructiveAction;
-        _btnRefresh.BackColor = Theme.SecondaryAction;
-        _btnOpenInput.BackColor = Theme.SecondaryAction;
-        _btnOpenOutput.BackColor = Theme.SecondaryAction;
-        _btnOptions.BackColor = Theme.SecondaryAction;
-        _btnTools.BackColor = Theme.SecondaryAction;
-        _btnPlayer.BackColor = Theme.SecondaryAction;
 
-        foreach (Button button in OrderButtons) button.BackColor = Theme.SecondaryAction;
-
-        _btnStart.Click += BtnStart_Click;
+        _btnStart.Click += async (_, _) => await RunJobAsync(scriptOnly: false);
+        _btnMergeScript.Click += async (_, _) => await RunJobAsync(scriptOnly: true);
+        _btnViewMerged.Click += BtnViewMerged_Click;
         _btnCancel.Click += BtnCancel_Click;
         _btnRefresh.Click += (_, _) => LoadInputFiles();
         _btnOpenInput.Click += (_, _) => OpenFolder(InputFolder, "Input folder");
@@ -195,14 +200,18 @@ public sealed partial class MainForm
         // Dock order matters: fill first, then edges from innermost outward.
         _logSplit.BackColor = Theme.Toolbar;
         _logSplit.Panel1.BackColor = Theme.Window;
-        _logSplit.Panel2.BackColor = Theme.Window;
         _logSplit.Panel1.Padding = new Padding(8, 8, 8, 4);
         _logSplit.SplitterMoved += (_, _) => {
             if (!_logSplit.Panel1Collapsed && !_applyingViewerHeight) _settings.ScriptViewerHeight = _logSplit.SplitterDistance;
         };
 
+        // The box has no inner margin of its own, so its text would touch the window's edge.
+        var logHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Well, Padding = new Padding(LogicalToDeviceUnits(8), LogicalToDeviceUnits(6), 0, 0) };
+        logHost.Controls.Add(_txtLog);
+
         _logSplit.Panel1.Controls.Add(_scriptViewer);
-        _logSplit.Panel2.Controls.Add(_txtLog);
+        _logSplit.Panel2.BackColor = Theme.Well;
+        _logSplit.Panel2.Controls.Add(logHost);
         _logSplit.Panel2.Controls.Add(_progressBar);
         _split.Panel1.Controls.Add(_logSplit);
         _split.Panel2.Controls.Add(BuildSidePanel());
@@ -214,8 +223,15 @@ public sealed partial class MainForm
         // validated against it, and a SplitContainer that has not been laid out yet is 150
         // pixels wide - narrower than the two together, which the setter rejects outright.
         _split.Panel1MinSize = MinLogWidth;
-        _split.Panel2MinSize = AppSettings.MinSidePanelWidth;
+        _split.Panel2MinSize = Math.Max(AppSettings.MinSidePanelWidth, SidePanelContentWidth());
     }
+
+    /// <summary>
+    /// The narrowest side panel that shows every column of the list, with a readable part of the
+    /// names, at the system's text size.
+    /// </summary>
+    private int SidePanelContentWidth() =>
+        FixedColumnsWidth + MeasureCell("A short scene name") + SystemInformation.VerticalScrollBarWidth + 24;
 
     /// <summary>
     /// <see cref="PreferredWindowSize"/>, cut down to whatever the screen can actually show.
@@ -231,24 +247,16 @@ public sealed partial class MainForm
             Math.Min(PreferredWindowSize.Height, workingArea.Height));
     }
 
-    private FlowLayoutPanel BuildTopPanel() {
-        var panel = new FlowLayoutPanel {
-            Dock = DockStyle.Top,
-            Height = 55,
-            Padding = new Padding(10),
-            BackColor = Theme.Toolbar
-        };
+    /// <summary>The toolbar: the merge itself, then the folders it reads and writes, then the other windows.</summary>
+    private BarPanel BuildTopPanel() {
+        var panel = new BarPanel(DockStyle.Top);
 
-        panel.Controls.Add(new Label { Text = "Output Name:", AutoSize = true, Margin = new Padding(0, 5, 5, 0) });
-        panel.Controls.Add(_txtOutputName);
-        panel.Controls.Add(_btnStart);
-        panel.Controls.Add(_btnCancel);
-        panel.Controls.Add(_btnRefresh);
-        panel.Controls.Add(_btnOpenInput);
-        panel.Controls.Add(_btnOpenOutput);
-        panel.Controls.Add(_btnOptions);
-        panel.Controls.Add(_btnTools);
-        panel.Controls.Add(_btnPlayer);
+        panel.Controls.Add(new Label { Text = "Output Name:", AutoSize = true });
+        panel.Controls.AddRange([_txtOutputName, _btnStart, _btnMergeScript, _btnCancel, _btnViewMerged]);
+        panel.AddSeparator();
+        panel.Controls.AddRange([_btnOpenInput, _btnOpenOutput]);
+        panel.AddSeparator();
+        panel.Controls.AddRange([_btnPlayer, _btnTools, _btnOptions]);
 
         return panel;
     }
@@ -259,9 +267,9 @@ public sealed partial class MainForm
     /// below it keep the heights they were measured for.
     /// </summary>
     private TableLayoutPanel BuildSidePanel() {
-        GroupBox orderGroup = BuildOrderGroup();
-        GroupBox trimGroup = BuildTrimGroup();
-        GroupBox voiceGroup = BuildVoiceGroup();
+        SectionBox orderGroup = BuildOrderGroup();
+        SectionBox trimGroup = BuildTrimGroup();
+        SectionBox voiceGroup = BuildVoiceGroup();
 
         var panel = new TableLayoutPanel {
             Dock = DockStyle.Fill,
@@ -278,23 +286,15 @@ public sealed partial class MainForm
         // are measured: a margin is taken out of the row it sits in, so a row sized to the
         // group alone would give the group back less than it was measured for and clip it.
         _lstVideos.Margin = new Padding(0);
-        orderGroup.Margin = new Padding(0, 5, 0, 15);
-        trimGroup.Margin = new Padding(0, 0, 0, 15);
+        orderGroup.Margin = new Padding(0, 10, 0, 10);
+        trimGroup.Margin = new Padding(0, 0, 0, 10);
         voiceGroup.Margin = new Padding(0);
 
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, orderGroup.Height + orderGroup.Margin.Vertical));
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, trimGroup.Height + trimGroup.Margin.Vertical));
         panel.RowStyles.Add(new RowStyle(SizeType.Absolute, voiceGroup.Height + voiceGroup.Margin.Vertical));
 
-        var listLabel = new Label {
-            Text = "Detected Videos:",
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            Margin = new Padding(0),
-            Padding = new Padding(0, 0, 0, 5)
-        };
-
-        panel.Controls.Add(listLabel, 0, 0);
+        panel.Controls.Add(BuildListHeader(), 0, 0);
         panel.Controls.Add(_lstVideos, 0, 1);
         panel.Controls.Add(orderGroup, 0, 2);
         panel.Controls.Add(trimGroup, 0, 3);
@@ -356,9 +356,7 @@ public sealed partial class MainForm
     }
 
     private void BuildVideoMenu() {
-        _videoMenu.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColors());
-        _videoMenu.BackColor = Theme.Toolbar;
-        _videoMenu.ForeColor = Theme.Text;
+        Theme.StyleMenu(_videoMenu);
 
         _videoMenu.Items.AddRange([
             _mnuPreview, _mnuViewScript, _mnuCopyName, _mnuShowInFolder, new ToolStripSeparator(), _mnuToggleEnabled
@@ -374,148 +372,105 @@ public sealed partial class MainForm
         _lstVideos.ContextMenuStrip = _videoMenu;
     }
 
-    private void LstVideos_DrawColumnHeader(object? sender, DrawListViewColumnHeaderEventArgs e) {
-        using var background = new SolidBrush(Theme.Toolbar);
-        e.Graphics.FillRectangle(background, e.Bounds);
+    private void LstVideos_DrawColumnHeader(object? sender, DrawListViewColumnHeaderEventArgs e) =>
+        Theme.DrawColumnHeader(e, e.Header?.Text ?? string.Empty, _lstVideos.Font, CellInset);
 
-        TextRenderer.DrawText(
-            e.Graphics,
-            e.Header?.Text ?? string.Empty,
-            _lstVideos.Font,
-            Rectangle.Inflate(e.Bounds, -CellInset, 0),
-            Theme.MutedText,
-
-            // Ellipsis, because a right-aligned header that does not fit is otherwise clipped
-            // at its front - the end the reader needs to tell one column from another.
-            AlignmentOf(e.Header?.TextAlign ?? HorizontalAlignment.Left) | TextFormatFlags.EndEllipsis);
-    }
-
-    /// <summary>
-    /// Draws a whole row: its background, then every cell across it.
-    /// </summary>
-    /// <remarks>
-    /// All of it here rather than the background here and the text in a DrawSubItem handler,
-    /// which is the split the documentation suggests. Moving the mouse over a row repaints it
-    /// through this event alone, without the per-subitem events following, so a handler that
-    /// filled the background and left the text to them blanked every cell but the name as soon
-    /// as the pointer crossed the row.
-    /// </remarks>
     private void LstVideos_DrawItem(object? sender, DrawListViewItemEventArgs e) {
         // A disabled row keeps its red when selected, as the fill rather than the text: red text
         // on the selection blue is unreadable, and white on blue would hide that it is disabled.
-        Color selection = e.Item.Tag is VideoSegmentSettings { Enabled: false }
-            ? Theme.DestructiveAction
-            : Theme.PrimaryAction;
+        bool disabled = e.Item.Tag is VideoSegmentSettings { Enabled: false };
 
-        using var brush = new SolidBrush(e.Item.Selected ? selection : Theme.Well);
-        e.Graphics.FillRectangle(brush, e.Bounds);
-
-        // Walked left to right from the row's own left edge, which already accounts for how
-        // far the list is scrolled; a subitem's own Bounds cannot be used, because the first
-        // one reports the whole row rather than the name column.
-        int x = e.Bounds.X;
-
-        for (int column = 0; column < _lstVideos.Columns.Count && column < e.Item.SubItems.Count; column++) {
-            int width = _lstVideos.Columns[column].Width;
-
-            // The row builder de-emphasises what it could not determine; a selected row
-            // overrides that, because muted grey on the selection colour is the one
-            // combination that fails.
-            Color foreground = e.Item.Selected ? Color.White : e.Item.SubItems[column].ForeColor;
-
-            TextRenderer.DrawText(
-                e.Graphics,
-                e.Item.SubItems[column].Text,
-                _lstVideos.Font,
-                new Rectangle(x + CellInset, e.Bounds.Y, width - (2 * CellInset), e.Bounds.Height),
-                foreground,
-                AlignmentOf(_lstVideos.Columns[column].TextAlign) | TextFormatFlags.EndEllipsis);
-
-            x += width;
-        }
+        Theme.DrawRow(e, CellInset, disabled ? Theme.DestructiveAction : null);
     }
-
-    private static TextFormatFlags AlignmentOf(HorizontalAlignment alignment) =>
-        TextFormatFlags.VerticalCenter | alignment switch {
-            HorizontalAlignment.Right => TextFormatFlags.Right,
-            HorizontalAlignment.Center => TextFormatFlags.HorizontalCenter,
-            _ => TextFormatFlags.Left
-        };
 
     /// <summary>The four reorder buttons, in the order they are laid out.</summary>
     private Button[] OrderButtons => [_btnMoveUp, _btnMoveDown, _btnShuffleOrder, _btnSortOrder];
 
     /// <summary>
-    /// The reorder buttons, directly under the list they act on. A two-by-two grid rather than
-    /// a flow: the panel is narrow enough that a flow would wrap differently as soon as a
-    /// button's text or the panel's width changed.
+    /// One row of a section, measured from the font rather than fixed: the window does not
+    /// auto-scale, so a hardcoded height is only ever right at one system text size and clips
+    /// the button captions outright at any larger one.
     /// </summary>
-    private GroupBox BuildOrderGroup() {
-        // Measured from the font rather than fixed: the window does not auto-scale, so a
-        // hardcoded height is only ever right at one system text size and clips the button
-        // labels outright at any larger one.
-        int rowHeight = Font.Height + 18;
+    private int SectionRowHeight => Font.Height + LogicalToDeviceUnits(14);
 
-        var group = new GroupBox {
-            Text = "Merge Order",
-            Dock = DockStyle.Fill,
+    /// <summary>
+    /// A section laid out as rows of two caption-and-input pairs. A caption's column is as wide
+    /// as its longest caption, and the two input columns share what is left.
+    /// </summary>
+    private (SectionBox Section, TableLayoutPanel Grid) NewSection(string title, int rows, Control? above = null) {
+        var section = new SectionBox { Text = title, Dock = DockStyle.Fill };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = rows };
 
-            // The two rows, plus the caption the GroupBox takes off its own top, plus the
-            // padding below. This is what the grid row it sits in is sized from, and a
-            // GroupBox cuts off what does not fit rather than growing.
-            Height = (2 * rowHeight) + Font.Height + 24,
-            ForeColor = Color.White,
-            Padding = new Padding(10, 4, 10, 10)
-        };
-
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2 };
-
-        for (int column = 0; column < grid.ColumnCount; column++) {
+        for (int pair = 0; pair < 2; pair++) {
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
         }
 
-        for (int row = 0; row < grid.RowCount; row++) {
-            // Absolute, not percent: a percent row splits whatever the group turned out to be,
-            // which hides a group that is too short instead of showing it.
-            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, rowHeight));
-        }
+        // Absolute, not percent: a percent row splits whatever the section turned out to be,
+        // which hides a section that is too short instead of showing it.
+        for (int row = 0; row < rows; row++) grid.RowStyles.Add(new RowStyle(SizeType.Absolute, SectionRowHeight));
 
-        // Added left to right, top row first - the grid fills cells in the order it is given.
-        foreach (Button button in OrderButtons) {
-            button.Dock = DockStyle.Fill;
-            button.Margin = new Padding(2);
-            grid.Controls.Add(button);
-        }
+        // Fill first, then what is docked above it.
+        section.Controls.Add(grid);
+        if (above is not null) section.Controls.Add(above);
 
-        group.Controls.Add(grid);
+        // This is what the side panel's row is sized from.
+        section.Height = section.HeightFor((rows * SectionRowHeight) + (above?.Height ?? 0));
 
-        return group;
+        return (section, grid);
     }
 
-    private GroupBox BuildTrimGroup() {
-        var group = new GroupBox {
-            Text = "Trim Settings",
-            Dock = DockStyle.Fill,
-            Height = 175,
-            ForeColor = Color.White,
-            Padding = new Padding(10)
-        };
+    private static void AddInputs(TableLayoutPanel grid, int row, string firstCaption, Control first, string secondCaption, Control second) {
+        grid.Controls.Add(SectionCaption(firstCaption, left: 2), 0, row);
+        grid.Controls.Add(first, 1, row);
+        grid.Controls.Add(SectionCaption(secondCaption, left: 10), 2, row);
+        grid.Controls.Add(second, 3, row);
+    }
 
-        var applyButton = new Button {
+    /// <summary>Two buttons side by side, each half of the section's width.</summary>
+    private static void AddButtons(TableLayoutPanel grid, int row, Button first, Button second) {
+        var pair = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
+        pair.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+
+        foreach (Button button in new[] { first, second }) {
+            pair.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+            button.Dock = DockStyle.Fill;
+            button.Margin = new Padding(2);
+            pair.Controls.Add(button);
+        }
+
+        grid.Controls.Add(pair, 0, row);
+        grid.SetColumnSpan(pair, 4);
+    }
+
+    /// <summary>The reorder buttons, directly under the list they act on.</summary>
+    private SectionBox BuildOrderGroup() {
+        (SectionBox section, TableLayoutPanel grid) = NewSection("Merge Order", rows: 2);
+
+        AddButtons(grid, 0, _btnMoveUp, _btnMoveDown);
+        AddButtons(grid, 1, _btnShuffleOrder, _btnSortOrder);
+
+        return section;
+    }
+
+    private SectionBox BuildTrimGroup() {
+        (SectionBox section, TableLayoutPanel grid) = NewSection("Trim", rows: 3);
+
+        var applyButton = new ThemeButton {
             Text = "Apply to Selected Video",
-            Dock = DockStyle.Bottom,
-            Height = 35,
-            BackColor = Theme.ConfirmAction,
-            FlatStyle = FlatStyle.Flat
+            Dock = DockStyle.Fill,
+            Margin = new Padding(2),
+            BackColor = Theme.PrimaryAction
         };
         applyButton.Click += BtnApplyTrim_Click;
 
-        group.Controls.Add(BuildTimeRow("End (sec):", _numEnd));
-        group.Controls.Add(BuildTimeRow("Start (sec):", _numStart));
-        group.Controls.Add(_chkEnableTrim);
-        group.Controls.Add(applyButton);
+        grid.Controls.Add(_chkEnableTrim, 0, 0);
+        grid.SetColumnSpan(_chkEnableTrim, 4);
+        AddInputs(grid, 1, "Start (sec):", _numStart, "End (sec):", _numEnd);
+        grid.Controls.Add(applyButton, 0, 2);
+        grid.SetColumnSpan(applyButton, 4);
 
-        return group;
+        return section;
     }
 
     /// <summary>
@@ -523,105 +478,49 @@ public sealed partial class MainForm
     /// clips come from, how loud they and the video's own audio play, and the silence between
     /// clips.
     /// </summary>
-    private GroupBox BuildVoiceGroup() {
-        int rowHeight = Font.Height + 18;
+    private SectionBox BuildVoiceGroup() {
+        _lblVoiceSummary.Height = Font.Height + LogicalToDeviceUnits(6);
+        (SectionBox section, TableLayoutPanel grid) = NewSection("Injected Audio", rows: 4, above: _lblVoiceSummary);
 
-        var group = new GroupBox {
-            Text = "Injected Audio",
-            Dock = DockStyle.Fill,
-            // Summary, folder buttons, two rows of numbers and the apply buttons, plus the
-            // caption and padding - measured like the order group, for the same reason.
-            Height = 28 + (4 * rowHeight) + Font.Height + 24,
-            ForeColor = Color.White,
-            Padding = new Padding(10, 4, 10, 10)
-        };
-
-        foreach (Button button in new[] { _btnChooseVoice, _btnClearVoice, _btnApplyVoice, _btnApplyVoiceAll }) {
-            button.Dock = DockStyle.Fill;
-            button.Margin = new Padding(2);
-        }
-
-        _btnChooseVoice.BackColor = Theme.PrimaryAction;
-        _btnClearVoice.BackColor = Theme.SecondaryAction;
-        _btnApplyVoice.BackColor = Theme.ConfirmAction;
-        _btnApplyVoiceAll.BackColor = Theme.ConfirmAction;
+        _btnApplyVoice.BackColor = Theme.PrimaryAction;
 
         _btnChooseVoice.Click += BtnChooseVoice_Click;
         _btnClearVoice.Click += BtnClearVoice_Click;
         _btnApplyVoice.Click += BtnApplyVoice_Click;
         _btnApplyVoiceAll.Click += BtnApplyVoiceAll_Click;
 
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 4 };
+        AddButtons(grid, 0, _btnChooseVoice, _btnClearVoice);
+        AddInputs(grid, 1, "Voice %:", _numVoiceVolume, "Original %:", _numOriginalVolume);
+        AddInputs(grid, 2, "Gap min (s):", _numGapMin, "Gap max (s):", _numGapMax);
+        AddButtons(grid, 3, _btnApplyVoice, _btnApplyVoiceAll);
 
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30F));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20F));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 30F));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20F));
-
-        for (int row = 0; row < grid.RowCount; row++) {
-            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, rowHeight));
-        }
-
-        grid.Controls.Add(_btnChooseVoice, 0, 0);
-        grid.SetColumnSpan(_btnChooseVoice, 3);
-        grid.Controls.Add(_btnClearVoice, 3, 0);
-
-        grid.Controls.Add(VoiceCaption("Voice %:"), 0, 1);
-        grid.Controls.Add(_numVoiceVolume, 1, 1);
-        grid.Controls.Add(VoiceCaption("Original %:"), 2, 1);
-        grid.Controls.Add(_numOriginalVolume, 3, 1);
-
-        grid.Controls.Add(VoiceCaption("Gap min (s):"), 0, 2);
-        grid.Controls.Add(_numGapMin, 1, 2);
-        grid.Controls.Add(VoiceCaption("Gap max (s):"), 2, 2);
-        grid.Controls.Add(_numGapMax, 3, 2);
-
-        grid.Controls.Add(_btnApplyVoice, 0, 3);
-        grid.SetColumnSpan(_btnApplyVoice, 2);
-        grid.Controls.Add(_btnApplyVoiceAll, 2, 3);
-        grid.SetColumnSpan(_btnApplyVoiceAll, 2);
-
-        // Fill first, then the summary docked above it.
-        group.Controls.Add(grid);
-        group.Controls.Add(_lblVoiceSummary);
-
-        return group;
+        return section;
     }
 
-    private static Label VoiceCaption(string text) => new() {
+    private static Label SectionCaption(string text, int left) => new() {
         Text = text,
-        Dock = DockStyle.Fill,
-        TextAlign = ContentAlignment.MiddleLeft,
-        Margin = new Padding(0)
+        AutoSize = true,
+        Anchor = AnchorStyles.Left,
+        Margin = new Padding(left, 0, 4, 0)
     };
 
-    private static NumericUpDown NewVoiceNumeric(int minimum, int maximum, double value, int decimals, decimal increment) => new() {
+    /// <summary>A number field that fills its cell from side to side and sits in the middle of the row.</summary>
+    private static NumericUpDown NewSectionNumeric(int minimum, int maximum, double value, int decimals, decimal increment) => new() {
         Minimum = minimum,
         Maximum = maximum,
         Value = (decimal)value,
         DecimalPlaces = decimals,
         Increment = increment,
-        Dock = DockStyle.Fill,
-        Margin = new Padding(2, 4, 2, 2)
+        BorderStyle = BorderStyle.FixedSingle,
+        Anchor = AnchorStyles.Left | AnchorStyles.Right,
+        Margin = new Padding(2, 0, 2, 0)
     };
-
-    private static Panel BuildTimeRow(string caption, NumericUpDown input) {
-        var row = new Panel { Dock = DockStyle.Top, Height = 35, Padding = new Padding(0, 5, 0, 0) };
-
-        row.Controls.Add(new Label {
-            Text = caption,
-            Width = 80,
-            Dock = DockStyle.Left,
-            TextAlign = ContentAlignment.MiddleLeft
-        });
-        row.Controls.Add(input);
-
-        return row;
-    }
 
     private void ConfigureToolTips() {
         _toolTip.SetToolTip(_txtOutputName, "The base filename for the merged video and script. Do not include extensions or axis names");
 
+        _toolTip.SetToolTip(_btnMergeScript, "Merges just the funscripts, in the same order and with the same trims, without encoding any video.");
+        _toolTip.SetToolTip(_btnViewMerged, "Opens the merged funscript in the script viewer.");
         _toolTip.SetToolTip(_btnCancel, "Stops the running job. The current ffmpeg step is killed and the intermediate files are cleared.");
         _toolTip.SetToolTip(_btnOpenInput, "Opens the folder that is scanned for source videos and funscripts in Explorer.");
         _toolTip.SetToolTip(_btnOpenOutput, "Opens the folder the merged video and funscript are written to in Explorer.");

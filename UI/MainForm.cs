@@ -155,19 +155,24 @@ public sealed partial class MainForm : Form
     /// and dropping the ones that have gone.
     /// </summary>
     private void LoadInputFiles() {
-        if (!Directory.Exists(InputFolder)) {
+        if (_project is null && !Directory.Exists(InputFolder)) {
             // Silently leaving the list empty reads as "no videos found" rather than "there is
             // nowhere to look"; the folder itself is created when a job starts.
             _logger.Log($"Input folder '{InputFolder}' does not exist yet.", LogLevel.Warning);
             return;
         }
 
-        List<string> videoFiles = MediaFileScanner.FindVideos(
-            InputFolder, _settings.VideoExtensions, InputScan);
+        List<string> videoFiles = _project is { } project
+            ? [.. project.Scenes.Select(scene => scene.VideoPath).Where(File.Exists)]
+            : MediaFileScanner.FindVideos(InputFolder, _settings.VideoExtensions, InputScan);
+
+        if (_project is { } opened && videoFiles.Count < opened.Scenes.Count) {
+            _logger.Log($"{opened.Scenes.Count - videoFiles.Count} of the playlist's videos are no longer there.", LogLevel.Warning);
+        }
 
         // Said here as well as at merge time: this is where the two identically named rows
         // appear, and it is the moment the user can still rename a file to fix it.
-        if (_settings.IncludeInputSubfolders
+        if (_project is null && _settings.IncludeInputSubfolders
             && MediaFileScanner.AmbiguousNameWarning(videoFiles) is { } warning) {
             _logger.Log(warning, LogLevel.Warning);
         }
@@ -274,7 +279,7 @@ public sealed partial class MainForm : Form
             item,
             VoiceColumn,
             settings.Voice is { IsActive: true } voice ? voice.Folders.Count.ToString() : "-",
-            settings.Voice is { IsActive: true } ? Theme.ConfirmAction : Theme.MutedText);
+            settings.Voice is { IsActive: true } ? Theme.Success : Theme.MutedText);
 
         if (_details.GetValueOrDefault(settings.FilePath) is not { } details) {
             // Not read yet. Saying so beats showing a zero, which would look like an answer.
@@ -292,7 +297,7 @@ public sealed partial class MainForm : Form
             item,
             LengthColumn,
             lengthMs is null ? UnknownCell : LengthTextOf(settings, lengthMs.Value),
-            lengthMs is null ? Theme.MutedText : settings.UseTrim ? Theme.ConfirmAction : Theme.Text);
+            lengthMs is null ? Theme.MutedText : settings.UseTrim ? Theme.Success : Theme.Text);
 
         // Red rather than merely muted: with the skip option on - and it is on by default -
         // a No is the reason that video will not be in the output at all.
@@ -323,7 +328,7 @@ public sealed partial class MainForm : Form
     /// would otherwise be the same row twice, with no way to tell which is which.
     /// </summary>
     private string RowLabel(VideoSegmentSettings settings) {
-        if (!_settings.IncludeInputSubfolders) return settings.FileName;
+        if (_project is not null || !_settings.IncludeInputSubfolders) return settings.FileName;
 
         try {
             string relative = Path.GetRelativePath(InputFolder, settings.FilePath);
@@ -396,9 +401,7 @@ public sealed partial class MainForm : Form
 
         // Built once for the whole scan rather than per row: classifying the scenes means
         // looking at every funscript in the folder next to every other one.
-        Dictionary<string, SceneScripts> scenes = SceneScriptIndex
-            .Build(InputFolder, _settings.VideoExtensions, InputScan)
-            .ToDictionary(scene => scene.Name, StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, SceneScripts> scenes = FindScenes();
 
         // The viewer reads from the same index, so a refresh shows the scene as it now is.
         _scenes = scenes;
@@ -423,7 +426,7 @@ public sealed partial class MainForm : Form
 
         try {
             foreach (string path in paths) {
-                SceneScripts? scene = scenes.GetValueOrDefault(Path.GetFileNameWithoutExtension(path));
+                SceneScripts? scene = scenes.GetValueOrDefault(path);
 
                 // Task.Run so the JSON parsing runs on the pool; the continuation comes back to
                 // the UI thread, which is what makes touching the row below safe.
@@ -594,18 +597,16 @@ public sealed partial class MainForm : Form
     /// would be merged.
     /// </summary>
     private async void ViewScript(VideoSegmentSettings video) {
-        string name = Path.GetFileNameWithoutExtension(video.FilePath);
-
-        SceneScripts? scene = SceneScriptIndex
-            .Build(InputFolder, _settings.VideoExtensions, InputScan)
-            .FirstOrDefault(candidate => string.Equals(candidate.Name, name, StringComparison.OrdinalIgnoreCase));
-
-        if (scene is null) {
+        if (FindScenes().GetValueOrDefault(video.FilePath) is not { } scene) {
             _logger.Log($"'{RowLabel(video)}' has no funscript to view.", LogLevel.Warning);
             return;
         }
 
-        var viewer = new ScriptViewerForm { Text = $"Script Viewer - {name}" };
+        await OpenScriptViewerAsync(scene);
+    }
+
+    private async Task OpenScriptViewerAsync(SceneScripts scene) {
+        var viewer = new ScriptViewerForm { Text = $"Script Viewer - {scene.Name}" };
         viewer.FormClosed += (_, _) => viewer.Dispose();
         viewer.Show(this);
 
@@ -666,7 +667,7 @@ public sealed partial class MainForm : Form
 
     // --- Script viewer ---
 
-    /// <summary>The scenes the last scan found, keyed by name; null before the first scan.</summary>
+    /// <summary>The scenes the last scan found, keyed by video path; null before the first scan.</summary>
     private Dictionary<string, SceneScripts>? _scenes;
 
     /// <summary>The video the viewer is showing, so reselecting it does not reread its scripts.</summary>
@@ -703,11 +704,9 @@ public sealed partial class MainForm : Form
         if (string.Equals(_viewerVideoPath, video.FilePath, StringComparison.OrdinalIgnoreCase)) return;
         _viewerVideoPath = video.FilePath;
 
-        _scenes ??= SceneScriptIndex
-            .Build(InputFolder, _settings.VideoExtensions, InputScan)
-            .ToDictionary(scene => scene.Name, StringComparer.OrdinalIgnoreCase);
+        _scenes ??= FindScenes();
 
-        if (_scenes.GetValueOrDefault(Path.GetFileNameWithoutExtension(video.FilePath)) is { } scene) {
+        if (_scenes.GetValueOrDefault(video.FilePath) is { } scene) {
             _ = _scriptViewer.ShowAsync(scene);
         } else {
             _scriptViewer.ShowMessage($"{video.FileName} has no funscript.", video.FilePath);
@@ -908,12 +907,17 @@ public sealed partial class MainForm : Form
             : $"Injected audio saved for all {_videoSettings.Count} videos");
     }
 
-    private async void BtnStart_Click(object? sender, EventArgs e) {
+    /// <summary>The funscript the last job wrote, which View Funscript opens.</summary>
+    private string? _mergedScriptPath;
+
+    /// <summary>Runs a merge to its end. With <paramref name="scriptOnly"/>, no video is encoded.</summary>
+    private async Task RunJobAsync(bool scriptOnly) {
         MergeOptions options = ReadOptions();
 
-        if (!ConfirmOverwrite(options)) return;
+        if (!ConfirmOverwrite(options, scriptOnly)) return;
 
         SetJobRunning(true);
+        _btnViewMerged.Visible = false;
         _txtLog.Clear();
 
         // Reset the style too: a previous run that reached the concat left it on marquee, and
@@ -928,9 +932,12 @@ public sealed partial class MainForm : Form
             // objects inside it stay reachable from the UI thread, which can still edit them
             // mid-job through Apply to Selected Video.
             var coordinator = new MergeCoordinator(
-                _logger, options, [.. _videoSettings.Select(s => s.Clone())], audio: _audioLibrary);
+                _logger, options, [.. _videoSettings.Select(s => s.Clone())], audio: _audioLibrary, project: _project, scriptOnly: scriptOnly);
 
-            await coordinator.RunAsync(new Progress<MergeProgress>(ApplyProgress), _jobCancellation.Token);
+            if (await coordinator.RunAsync(new Progress<MergeProgress>(ApplyProgress), _jobCancellation.Token)) {
+                _mergedScriptPath = options.OutputScriptPath;
+                _btnViewMerged.Visible = true;
+            }
         } catch (OperationCanceledException) {
             _logger.Log($"{Environment.NewLine}Job cancelled.", LogLevel.Warning);
         } catch (Exception ex) {
@@ -945,6 +952,13 @@ public sealed partial class MainForm : Form
             // The job is what was holding the window open - see OnFormClosing.
             if (_closePending) Close();
         }
+    }
+
+    private async void BtnViewMerged_Click(object? sender, EventArgs e) {
+        if (_mergedScriptPath is not { } path) return;
+
+        // Given as a scene of its own, so no other file in the export folder is shown with it.
+        await OpenScriptViewerAsync(new SceneScripts(Path.GetFileNameWithoutExtension(path), path, []));
     }
 
     private void BtnCancel_Click(object? sender, EventArgs e) => RequestCancellation();
@@ -993,7 +1007,7 @@ public sealed partial class MainForm : Form
         }
 
         try {
-            _playerWindow = new PlayerForm(() => _settings, SaveSettings);
+            _playerWindow = new PlayerForm(() => _settings, SaveSettings, OpenProject);
         } catch (Exception ex) when (ex is LibVLCSharp.Shared.VLCException or DllNotFoundException or BadImageFormatException) {
             _logger.Log($"The player could not start its video engine: {ex.Message}", LogLevel.Error);
             return;
@@ -1002,35 +1016,39 @@ public sealed partial class MainForm : Form
         // Windows Forms disposes a window shown this way as it closes.
         _playerWindow.FormClosed += (_, _) => _playerWindow = null;
 
-        _playerWindow.Show();
+        PlayerForm player = _playerWindow;
+        player.Load += (_, _) => player.Cover(this);
+        player.Show();
     }
 
     private void BtnTools_Click(object? sender, EventArgs e) {
+        List<ScriptAlternate> alternates = [.. _settings.Player.Alternates];
+
         using var dialog = new ToolsForm(_settings);
         dialog.ShowDialog(this);
 
         // The tools remember what they were last set up with.
         SaveSettings();
 
+        if (!_settings.Player.Alternates.SequenceEqual(alternates)) _playerWindow?.AlternatesChanged();
+
         // A tool may have moved videos into or out of the input folder.
         if (dialog.MovedFiles) LoadInputFiles();
     }
 
     private static bool ScansTheSameFiles(AppSettings before, AppSettings after) =>
-        string.Equals(before.InputFolder, after.InputFolder, StringComparison.OrdinalIgnoreCase)
-        && before.IncludeInputSubfolders == after.IncludeInputSubfolders
+        before.IncludeInputSubfolders == after.IncludeInputSubfolders
         && before.VideoExtensions.SequenceEqual(after.VideoExtensions);
 
     /// <summary>
-    /// Confirms a run that would replace outputs already on disk. Both paths are checked, so
+    /// Confirms a run that would replace outputs already on disk. Every path it writes is checked, so
     /// the prompt can say exactly what is at stake.
     /// </summary>
-    private bool ConfirmOverwrite(MergeOptions options) {
+    private bool ConfirmOverwrite(MergeOptions options, bool scriptOnly) {
         if (!_settings.WarnBeforeOverwrite) return true;
 
-        List<string> existing = new[] { options.OutputVideoPath, options.OutputScriptPath }
-            .Where(File.Exists)
-            .ToList();
+        string[] outputs = scriptOnly ? [options.OutputScriptPath] : [options.OutputVideoPath, options.OutputScriptPath];
+        List<string> existing = outputs.Where(File.Exists).ToList();
 
         if (existing.Count == 0) return true;
 
@@ -1047,7 +1065,7 @@ public sealed partial class MainForm : Form
     /// <summary>
     /// Signals the running job to stop. Cancellation propagates through the token the
     /// coordinator was started with, which kills the in-flight ffmpeg process tree; the
-    /// job is not finished until <see cref="BtnStart_Click"/> reaches its <c>finally</c>.
+    /// job is not finished until <see cref="RunJobAsync"/> reaches its <c>finally</c>.
     /// </summary>
     private void RequestCancellation() {
         if (_jobCancellation is null || _jobCancellation.IsCancellationRequested) return;
@@ -1091,7 +1109,8 @@ public sealed partial class MainForm : Form
         // its own right, and one the user set by dragging rather than by opening a dialog.
         if (_split.Panel2.Width > 0) _settings.SidePanelWidth = _split.Panel2.Width;
 
-        _settings.OutputName = MergeOptions.NormalizeOutputName(_txtOutputName.Text);
+        // A playlist does not outlive the window, so neither does its name.
+        _settings.OutputName = MergeOptions.NormalizeOutputName(_inputFolderState?.OutputName ?? _txtOutputName.Text);
         SaveSettings();
     }
 
@@ -1109,8 +1128,11 @@ public sealed partial class MainForm : Form
 
     private void SetJobRunning(bool running) {
         _btnStart.Enabled = !running;
+        _btnMergeScript.Enabled = !running;
         _btnCancel.Enabled = running;
         _btnRefresh.Enabled = !running;
+        _btnCloseProject.Enabled = !running;
+        _btnChooseInput.Enabled = !running;
 
         // The running job holds its own copy of the order, so rearranging the list mid-job
         // would not change the output - only mislead about what is being merged.
@@ -1132,6 +1154,7 @@ public sealed partial class MainForm : Form
     /// <summary>Pushes the settings that have a visible effect into the controls.</summary>
     private void ApplySettingsToUi() {
         _txtOutputName.Text = _settings.OutputName;
+        UpdateInputFolderToolTip();
 
         if (Math.Abs(_txtLog.Font.SizeInPoints - _settings.LogFontSize) < 0.01F) return;
 

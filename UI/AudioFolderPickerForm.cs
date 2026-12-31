@@ -86,7 +86,7 @@ public sealed class AudioFolderPickerForm : Form
 
     private void BuildUi() {
         Text = "Choose Voice Folders";
-        Size = new Size(720, 760);
+        Size = new Size(860, 760);
         MinimumSize = new Size(480, 400);
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
@@ -101,15 +101,17 @@ public sealed class AudioFolderPickerForm : Form
         _tree.BackColor = Theme.Well;
         _tree.ForeColor = Theme.Text;
         _tree.LineColor = Theme.MutedText;
+        _tree.StateImageList = Theme.NewCheckImages();
+        Disposed += (_, _) => _tree.StateImageList?.Dispose();
         _tree.AfterCheck += Tree_AfterCheck;
 
-        var ok = NewButton("OK", Theme.ConfirmAction);
+        var ok = NewButton("OK", Theme.PrimaryAction);
         ok.DialogResult = DialogResult.OK;
 
         var cancel = NewButton("Cancel", Theme.SecondaryAction);
         cancel.DialogResult = DialogResult.Cancel;
 
-        var clear = NewButton("Clear", Theme.DestructiveAction);
+        var clear = NewButton("Clear", Theme.SecondaryAction);
         clear.Click += (_, _) => {
             _checked.Clear();
             SyncChecks(_tree.Nodes);
@@ -130,7 +132,7 @@ public sealed class AudioFolderPickerForm : Form
             AutoSize = true,
             FlowDirection = FlowDirection.RightToLeft,
             WrapContents = false,
-            Padding = new Padding(0, 8, 0, 0)
+            Padding = new Padding(0, LogicalToDeviceUnits(8), 0, 0)
         };
 
         // Right to left, so the first added is the rightmost.
@@ -138,7 +140,7 @@ public sealed class AudioFolderPickerForm : Form
 
         var bar = new Panel {
             Dock = DockStyle.Bottom,
-            Height = 55,
+            Height = ok.GetPreferredSize(Size.Empty).Height + (2 * LogicalToDeviceUnits(8)),
             Padding = new Padding(10, 0, 10, 0),
             BackColor = Theme.Toolbar
         };
@@ -158,14 +160,12 @@ public sealed class AudioFolderPickerForm : Form
         Controls.Add(bar);
     }
 
-    private static Button NewButton(string caption, Color background) => new() {
+    private static Button NewButton(string caption, Color background) => new ThemeButton {
         Text = caption,
         AutoSize = true,
-        ForeColor = Color.White,
         BackColor = background,
-        FlatStyle = FlatStyle.Flat,
         Margin = new Padding(6, 0, 0, 0),
-        Padding = new Padding(8, 3, 8, 3)
+        Padding = new Padding(6, 0, 6, 0)
     };
 
     // --- Tree ---

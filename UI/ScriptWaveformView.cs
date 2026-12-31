@@ -71,6 +71,13 @@ public sealed class ScriptWaveformView : Control
         }
     }
 
+    /// <summary>
+    /// Whether the first row gives the timeline's length. Off where the script's own length is
+    /// shown beside the view, as the timeline may be stretched to the video's.
+    /// </summary>
+    [System.ComponentModel.DefaultValue(true)]
+    public bool ShowDuration { get; init; } = true;
+
     /// <summary>What is shown in place of the rows when there is nothing to draw.</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public string EmptyMessage {
@@ -237,7 +244,7 @@ public sealed class ScriptWaveformView : Control
         x = DrawStat(g, "Avg Speed", $"{track.AverageSpeed:0}", x, plot.Top);
         x = DrawStat(g, "Max Speed", $"{track.MaxSpeed:0}", x, plot.Top);
         x = DrawStat(g, "Actions", $"{track.ActionCount:N0}", x, plot.Top);
-        if (first) DrawStat(g, "Duration", FormatTime(overview.DurationMs, withMs: false), x, plot.Top);
+        if (first && ShowDuration) DrawStat(g, "Duration", FormatTime(overview.DurationMs, withMs: false), x, plot.Top);
     }
 
     private void DrawWave(Graphics g, ScriptOverview overview, AxisTrack track, Rectangle area) {

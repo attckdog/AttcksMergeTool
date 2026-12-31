@@ -143,6 +143,12 @@ public sealed class PlayerSettings
     /// <summary>Videos marked to be deleted, by full path. Nothing is deleted until asked.</summary>
     public List<string> DeleteFlags { get; set; } = [];
 
+    /// <summary>Scripts linked to a video they are not named for. See <see cref="AddAlternate"/>.</summary>
+    public List<ScriptAlternate> Alternates { get; set; } = [];
+
+    /// <summary>The main script picked for a video that has several, by the video's full path. Absent for the default.</summary>
+    public Dictionary<string, string> ScriptChoices { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     public Services.PlayerFilter Filter { get; set; } = new();
 
     public List<Playlist> Playlists { get; set; } = [];
@@ -155,6 +161,21 @@ public sealed class PlayerSettings
 
     /// <summary>Pick the next video at random from the list, rather than going down it.</summary>
     public bool Shuffle { get; set; }
+
+    /// <summary>Links a script to every video called <paramref name="video"/>. False when it was linked already.</summary>
+    public bool AddAlternate(string video, string script) {
+        if (HasAlternate(video, script)) return false;
+
+        Alternates.Add(new ScriptAlternate { Video = video, Script = script });
+        return true;
+    }
+
+    public bool HasAlternate(string video, string script) => Alternates.Any(known => IsLink(known, video, script));
+
+    public void RemoveAlternate(string video, string script) => Alternates.RemoveAll(known => IsLink(known, video, script));
+
+    private static bool IsLink(ScriptAlternate alternate, string video, string script) =>
+        string.Equals(alternate.Video, video, StringComparison.OrdinalIgnoreCase) && string.Equals(alternate.Script, script, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The playlist named <paramref name="name"/>, case ignored, or null.</summary>
     public Playlist? FindPlaylist(string? name) =>
@@ -197,6 +218,8 @@ public sealed class PlayerSettings
         copy.Axes = [.. Axes.Select(axis => axis.Clone())];
         copy.Favorites = [.. Favorites];
         copy.DeleteFlags = [.. DeleteFlags];
+        copy.Alternates = [.. Alternates.Select(alternate => new ScriptAlternate { Video = alternate.Video, Script = alternate.Script })];
+        copy.ScriptChoices = new Dictionary<string, string>(ScriptChoices, StringComparer.OrdinalIgnoreCase);
         copy.Filter = Filter.Clone();
         copy.Playlists = [.. Playlists.Select(playlist => playlist.Clone())];
 
@@ -210,6 +233,17 @@ public sealed class PlayerSettings
         SerialPort = (SerialPort ?? string.Empty).Trim();
         Favorites = CleanFolders(Favorites);
         DeleteFlags = CleanFolders(DeleteFlags);
+        Alternates = [.. (Alternates ?? [])
+            .Where(alternate => !string.IsNullOrWhiteSpace(alternate?.Video) && !string.IsNullOrWhiteSpace(alternate.Script))
+            .DistinctBy(alternate => (alternate.Video.ToUpperInvariant(), alternate.Script.ToUpperInvariant()))];
+
+        // Read back from JSON, the keys would be case-sensitive.
+        var choices = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach ((string video, string script) in ScriptChoices ?? []) {
+            if (!string.IsNullOrWhiteSpace(script)) choices[video] = script;
+        }
+        ScriptChoices = choices;
+
         Filter ??= new Services.PlayerFilter();
         Filter.Text ??= string.Empty;
         Playlists = Playlist.CleanAll(Playlists);

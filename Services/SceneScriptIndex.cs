@@ -105,8 +105,11 @@ public static class SceneScriptIndex
     public static string AxisAliasOf(SceneScripts scene, string siblingPath) {
         string siblingName = Path.GetFileNameWithoutExtension(siblingPath);
 
-        return siblingName.Length > scene.Name.Length + 1
-            ? siblingName[(scene.Name.Length + 1)..].ToLowerInvariant()
-            : siblingName.ToLowerInvariant();
+        if (siblingName.StartsWith(scene.Name + ".", StringComparison.OrdinalIgnoreCase)) {
+            return siblingName[(scene.Name.Length + 1)..].ToLowerInvariant();
+        }
+
+        // Named a little differently from the scene, as in a merge of axis files being checked.
+        return siblingName[(siblingName.LastIndexOf('.') + 1)..].ToLowerInvariant();
     }
 }

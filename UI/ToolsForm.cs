@@ -19,12 +19,7 @@ public sealed class ToolsForm : Form
 
     private readonly AppSettings _settings;
 
-    private readonly ListBox _tools = new() {
-        Dock = DockStyle.Fill,
-        BorderStyle = BorderStyle.None,
-        IntegralHeight = false,
-        ForeColor = Color.White
-    };
+    private readonly NavList _tools = new();
 
     private readonly Panel _pageHost = new() { Dock = DockStyle.Fill, Padding = new Padding(15, 5, 5, 5) };
     private readonly List<Panel> _pages = [];
@@ -101,6 +96,12 @@ public sealed class ToolsForm : Form
     /// <summary>Whether any tool moved files, which the caller may want to rescan for.</summary>
     public bool MovedFiles { get; private set; }
 
+    /// <summary>Opens exactly over the window it came from, maximized if that is.</summary>
+    protected override void OnLoad(EventArgs e) {
+        base.OnLoad(e);
+        if (Owner is { } owner) this.Cover(owner);
+    }
+
     protected override void OnFormClosing(FormClosingEventArgs e) {
         // Closing mid-move would leave the work running behind a window that is gone.
         if (_busy || _nameFix.Busy) {
@@ -125,8 +126,6 @@ public sealed class ToolsForm : Form
         ShowInTaskbar = false;
         BackColor = Theme.Window;
         ForeColor = Theme.Text;
-
-        _tools.BackColor = Theme.Well;
         _tools.SelectedIndexChanged += (_, _) => {
             for (int i = 0; i < _pages.Count; i++) _pages[i].Visible = i == _tools.SelectedIndex;
         };
@@ -135,21 +134,15 @@ public sealed class ToolsForm : Form
         CancelButton = _btnClose;
 
         AddPage("Sort Videos by Script", BuildVideoSortPage());
-        AddPage("Fix Script Names", BuildNameFixPage());
+        AddPage("Bulk Operations", BuildNameFixPage());
         AddPage("Script Viewer", BuildScriptViewerPage());
 
         ConfigureToolTips();
 
-        var rail = new Panel { Dock = DockStyle.Left, Width = 190, BackColor = Theme.SidePanel, Padding = new Padding(10) };
+        var rail = new Panel { Dock = DockStyle.Left, Width = _tools.FittedWidth + 20, BackColor = Theme.SidePanel, Padding = new Padding(10) };
         rail.Controls.Add(_tools);
 
-        var bar = new FlowLayoutPanel {
-            Dock = DockStyle.Bottom,
-            Height = 55,
-            Padding = new Padding(10),
-            FlowDirection = FlowDirection.RightToLeft,
-            BackColor = Theme.Toolbar
-        };
+        var bar = new BarPanel(DockStyle.Bottom);
         bar.Controls.Add(_btnClose);
 
         // Fill first, then the edges from innermost outward.
@@ -320,22 +313,17 @@ public sealed class ToolsForm : Form
         Margin = new Padding(0, 4, 6, 8)
     };
 
-    private static Button NewButton(string caption, Color background) => new() {
+    private static Button NewButton(string caption, Color background) => new ThemeButton {
         Text = caption,
         AutoSize = true,
-        ForeColor = Color.White,
         BackColor = background,
-        FlatStyle = FlatStyle.Flat,
         Margin = new Padding(6, 0, 0, 0),
-        Padding = new Padding(10, 4, 10, 4)
+        Padding = new Padding(6, 0, 6, 0)
     };
 
-    private static Button NewSmallButton(string caption) => new() {
+    private static Button NewSmallButton(string caption) => new ThemeButton {
         Text = caption,
         AutoSize = true,
-        ForeColor = Color.White,
-        BackColor = Theme.SecondaryAction,
-        FlatStyle = FlatStyle.Flat,
         Margin = new Padding(0, 4, 4, 4)
     };
 

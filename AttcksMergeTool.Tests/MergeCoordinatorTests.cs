@@ -387,6 +387,52 @@ public class MergeCoordinatorTests
         Assert.False(File.Exists(options.OutputScriptPath));
     }
 
+    /// <remarks>ffmpeg is missing here, which must not matter to a run that encodes nothing.</remarks>
+    [Fact]
+    public async Task A_script_only_run_keeps_the_videos_timing_and_encodes_nothing() {
+        using var workspace = new TempWorkspace();
+        workspace.WriteScript("A.funscript", ScriptBuilder.Basic((0, 0), (1000, 100)));
+        workspace.WriteScript("B.funscript", ScriptBuilder.Basic((0, 0), (500, 50)));
+        workspace.WriteVideo("A.mp4");
+        workspace.WriteVideo("B.mp4");
+
+        var runner = new FakeProcessRunner();
+        runner.MissingCommands.Add("ffmpeg");
+        var probe = new FakeMediaProbe().WithDuration("A.mp4", 2000).WithDuration("B.mp4", 5000);
+        MergeOptions options = workspace.Options(nameof(A_script_only_run_keeps_the_videos_timing_and_encodes_nothing));
+
+        var coordinator = new MergeCoordinator(
+            new FakeJobLogger(),
+            options,
+            [Segment(workspace.Path("B.mp4")), Segment(workspace.Path("A.mp4"))],
+            runner,
+            probe,
+            scriptOnly: true);
+
+        Assert.True(await coordinator.RunAsync());
+
+        Assert.Equal(["B", "A"], ReadScript(options).Bookmarks!.Select(bookmark => bookmark.Name));
+        Assert.Equal([0, 5000], ReadScript(options).Bookmarks!.Select(bookmark => bookmark.Time));
+        Assert.Empty(runner.Invocations);
+    }
+
+    [Fact]
+    public async Task A_script_only_run_with_no_scripts_writes_nothing() {
+        using var workspace = new TempWorkspace();
+        workspace.WriteVideo("A.mp4");
+
+        var logger = new FakeJobLogger();
+        MergeOptions options = workspace.Options(nameof(A_script_only_run_with_no_scripts_writes_nothing));
+
+        var coordinator = new MergeCoordinator(
+            logger, options, [], new FakeProcessRunner(), new FakeMediaProbe { DefaultDurationMs = 2000 }, scriptOnly: true);
+
+        Assert.False(await coordinator.RunAsync());
+
+        Assert.True(logger.WarnedAbout("none of the videos has a funscript"));
+        Assert.False(File.Exists(options.OutputScriptPath));
+    }
+
     private static VideoSegmentSettings Segment(string path) => new() { FilePath = path };
 
     private static VideoSegmentSettings Disabled(string path) => new() { FilePath = path, Enabled = false };
