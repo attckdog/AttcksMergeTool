@@ -19,6 +19,9 @@ public sealed class VideoLibrary : IDisposable
     /// <summary>How many videos are measured at once. ffprobe is mostly waiting on the disk.</summary>
     private const int DetailParallelism = 4;
 
+    /// <summary>How many videos are hashed at once.</summary>
+    private const int HashParallelism = 2;
+
     /// <summary>The least time between two rounds of <see cref="DetailsChanged"/>, so a large library does not flicker as it is read.</summary>
     private const int DetailsIntervalMs = 500;
 
@@ -28,6 +31,7 @@ public sealed class VideoLibrary : IDisposable
 
     private readonly PlayerDetailsCache _cache;
     private readonly string? _indexPath;
+    private readonly VideoFingerprints _fingerprints;
     private readonly ConcurrentDictionary<string, VideoDetails> _details = new(StringComparer.OrdinalIgnoreCase);
     private readonly CancellationTokenSource _closing = new();
 
@@ -35,6 +39,9 @@ public sealed class VideoLibrary : IDisposable
     private Dictionary<string, PlayerItem> _byPath = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, IReadOnlyList<string>> _authors = new(StringComparer.OrdinalIgnoreCase);
     private ILookup<string, string> _tags = Array.Empty<string>().ToLookup(name => name);
+    /// <summary>Each video that is a copy of another, with the one shown in its place.</summary>
+    private Dictionary<string, PlayerItem> _shownFor = new(StringComparer.OrdinalIgnoreCase);
+    private ILookup<string, string> _copies = Array.Empty<string>().ToLookup(path => path);
     private HashSet<string> _favorites = new(StringComparer.OrdinalIgnoreCase);
     private HashSet<string> _deleteFlags = new(StringComparer.OrdinalIgnoreCase);
 
@@ -55,14 +62,16 @@ public sealed class VideoLibrary : IDisposable
     public VideoLibrary(Func<AppSettings> settings, Action saveSettings)
         : this(settings, saveSettings,
             PlayerDetailsCache.Load(MergeOptions.ResolvePath(PlayerDetailsCache.DefaultFileName)),
-            MergeOptions.ResolvePath(LibraryIndex.DefaultFileName)) { }
+            MergeOptions.ResolvePath(LibraryIndex.DefaultFileName),
+            VideoFingerprints.Load(MergeOptions.ResolvePath(VideoFingerprints.DefaultFileName))) { }
 
     /// <param name="indexPath">Where the folder listing is saved, or null to keep it in memory.</param>
-    public VideoLibrary(Func<AppSettings> settings, Action saveSettings, PlayerDetailsCache cache, string? indexPath) {
+    public VideoLibrary(Func<AppSettings> settings, Action saveSettings, PlayerDetailsCache cache, string? indexPath, VideoFingerprints? fingerprints = null) {
         _settings = settings;
         _saveSettings = saveSettings;
         _cache = cache;
         _indexPath = indexPath;
+        _fingerprints = fingerprints ?? VideoFingerprints.InMemory();
         LoadFlags();
     }
 
@@ -108,6 +117,12 @@ public sealed class VideoLibrary : IDisposable
 
     public bool IsFlagged(PlayerItem item) => _deleteFlags.Contains(item.VideoPath);
 
+    /// <summary>The paths of the copies of a video that it is shown in place of.</summary>
+    public IEnumerable<string> CopiesOf(PlayerItem item) => _copies[item.VideoPath];
+
+    /// <summary>How many videos are not shown, being copies of others.</summary>
+    public int CopyCount => _shownFor.Count;
+
     public int FlaggedCount => _deleteFlags.Count;
 
     /// <summary>The authors of more than one video, by name, with how many each has.</summary>
@@ -133,7 +148,28 @@ public sealed class VideoLibrary : IDisposable
     /// <summary>Whether a category is always in one order: a playlist in the user's, and what was added lately newest first.</summary>
     public static bool HasOwnOrder(LibraryCategory category) => category.Kind is LibraryCategoryKind.Playlist or LibraryCategoryKind.RecentlyAdded;
 
+    /// <remarks>
+    /// A copy is left out where the video shown for it is there too, and everywhere the user did not put it
+    /// themselves. A playlist is as the user made it, and what is flagged for delete has to be seen.
+    /// </remarks>
     private IEnumerable<PlayerItem> InCategory(LibraryCategory category) {
+        IEnumerable<PlayerItem> all = WithCopies(category);
+
+        switch (category.Kind) {
+            case LibraryCategoryKind.Playlist or LibraryCategoryKind.FlaggedForDelete:
+                return all;
+            case LibraryCategoryKind.Favorites or LibraryCategoryKind.Tag or LibraryCategoryKind.Author:
+                if (_shownFor.Count == 0) return all;
+                List<PlayerItem> items = [.. all];
+                var there = items.Select(item => item.VideoPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                // Two copies whose shown one is elsewhere stand for each other.
+                return items.Where(item => !_shownFor.TryGetValue(item.VideoPath, out PlayerItem? shown) || !there.Contains(shown.VideoPath) && there.Add(shown.VideoPath));
+            default:
+                return all.Where(item => !_shownFor.ContainsKey(item.VideoPath));
+        }
+    }
+
+    private IEnumerable<PlayerItem> WithCopies(LibraryCategory category) {
         switch (category.Kind) {
             case LibraryCategoryKind.Favorites:
                 return _items.Where(IsFavorite);
@@ -402,7 +438,59 @@ public sealed class VideoLibrary : IDisposable
 
         Changed?.Invoke();
         StartDetailScan();
+        if (Settings.HideCopies) _ = FindCopiesAsync(_items.ToList(), scan.Files);
     }
+
+    /// <summary>
+    /// Hashes the videos that could be copies, in the background, then hides those that are. Only files of
+    /// one size can be the same, so few are opened, and pieces of each are enough to tell: reading a
+    /// whole library would take hours.
+    /// </summary>
+    private async Task FindCopiesAsync(List<PlayerItem> items, IReadOnlyDictionary<string, FileStamp>? listed) {
+        CancellationTokenSource finding = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
+        _copyScan?.Cancel();
+        _copyScan = finding;
+
+        try {
+            int read = await Task.Run(async () => {
+                List<(string Video, FileStamp Stamp)> unread = [.. items
+                    .Select(item => (Video: item.VideoPath, Stamp: listed?.GetValueOrDefault(item.VideoPath)))
+                    .Where(entry => entry.Stamp is { Length: > 0 })
+                    .GroupBy(entry => entry.Stamp!.Length)
+                    .Where(group => group.Count() > 1)
+                    .SelectMany(group => group.Select(entry => (entry.Video, entry.Stamp!)))
+                    .Where(entry => _fingerprints.Get(entry.Video, entry.Item2) is null)];
+
+                await Parallel.ForEachAsync(unread, new ParallelOptions { MaxDegreeOfParallelism = HashParallelism, CancellationToken = finding.Token }, async (entry, token) => {
+                    // One that cannot be read is no copy as far as can be told, and is tried again next time.
+                    if (await DuplicateVideoFinder.SampleAsync(entry.Video, entry.Stamp.Length, token) is { } hash) _fingerprints.Set(entry.Video, entry.Stamp, hash);
+                });
+
+                if (unread.Count > 0) _fingerprints.Save(items.Select(item => item.VideoPath));
+                return unread.Count;
+            }, finding.Token);
+
+            if (read == 0) return;
+
+            OnUi(() => {
+                if (_copyScan != finding) return;
+
+                Dictionary<string, PlayerItem> before = _shownFor;
+                IndexCopies();
+                if (before.Count == _shownFor.Count && _shownFor.All(entry => before.GetValueOrDefault(entry.Key) == entry.Value)) return;
+
+                IndexAuthors();
+                Changed?.Invoke();
+            });
+        } catch (OperationCanceledException) {
+            // A later scan does it, or the app is closing.
+        } catch (Exception ex) {
+            // Copies stay on show.
+            CrashLog.Write("Looking for copies of videos", ex);
+        }
+    }
+
+    private CancellationTokenSource? _copyScan;
 
     /// <summary>Rebuilds what is looked up by path, author and tag.</summary>
     private void Reindex() {
@@ -412,7 +500,30 @@ public sealed class VideoLibrary : IDisposable
         _tags = Settings.Tags.SelectMany(tag => tag.Videos.Select(video => (video, tag.Name)))
             .ToLookup(entry => entry.video, entry => entry.Name, StringComparer.OrdinalIgnoreCase);
 
+        IndexCopies();
         IndexAuthors();
+    }
+
+    /// <summary>Works out which videos are copies, from the hashes read so far.</summary>
+    private void IndexCopies() {
+        var shownFor = new Dictionary<string, PlayerItem>(StringComparer.OrdinalIgnoreCase);
+
+        if (Settings.HideCopies) {
+            IEnumerable<IGrouping<(long, string), PlayerItem>> same = _items
+                .Select(item => (Item: item, Stamp: StampOf(item)))
+                .Select(entry => (entry.Item, entry.Stamp, Hash: entry.Stamp is null ? null : _fingerprints.Get(entry.Item.VideoPath, entry.Stamp)))
+                .Where(entry => entry.Hash is not null)
+                .GroupBy(entry => (entry.Stamp!.Length, entry.Hash!), entry => entry.Item)
+                .Where(group => group.Count() > 1);
+
+            foreach (IGrouping<(long, string), PlayerItem> group in same) {
+                List<PlayerItem> copies = [.. DuplicateVideoFinder.BestFirst(group, Settings, item => PlayerFilter.AxisCountOf(item, DetailsOf(item)))];
+                foreach (PlayerItem copy in copies.Skip(1)) shownFor[copy.VideoPath] = copies[0];
+            }
+        }
+
+        _shownFor = shownFor;
+        _copies = shownFor.ToLookup(entry => entry.Value.VideoPath, entry => entry.Key, StringComparer.OrdinalIgnoreCase);
     }
 
     private void IndexAuthors() {
@@ -422,7 +533,8 @@ public sealed class VideoLibrary : IDisposable
         _authors = authors;
 
         // Written the way most of the videos write it.
-        Authors = [.. authors.Values.SelectMany(names => names)
+        Authors = [.. authors.SelectMany(entry => entry.Value.Where(name => !_shownFor.TryGetValue(entry.Key, out PlayerItem? shown)
+                || !authors[shown.VideoPath].Contains(name, StringComparer.OrdinalIgnoreCase)))
             .GroupBy(name => name, StringComparer.OrdinalIgnoreCase)
             .Where(group => group.Count() > 1)
             .Select(group => (group.GroupBy(name => name).MaxBy(spelling => spelling.Count())!.Key, group.Count()))
@@ -519,6 +631,8 @@ public sealed class VideoLibrary : IDisposable
 
         _ = Task.Delay(DetailsIntervalMs).ContinueWith(_ => OnUi(() => {
             Interlocked.Exchange(ref _detailsPending, 0);
+            // The one with the most axes is shown, which may only be known now.
+            IndexCopies();
             IndexAuthors();
             DetailsChanged?.Invoke();
             StatusChanged?.Invoke();

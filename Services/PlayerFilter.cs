@@ -54,7 +54,7 @@ public sealed class PlayerFilter
     /// <summary>Longest length shown, in minutes; null for no limit.</summary>
     public double? MaxMinutes { get; set; }
 
-    /// <summary>Only videos added in the last so many days; null for any time.</summary>
+    /// <summary>Only videos added in the last so many days; 0 for today, since midnight; null for any time.</summary>
     public int? AddedWithinDays { get; set; }
 
     public PlayerSort Sort { get; set; } = PlayerSort.Name;
@@ -102,7 +102,7 @@ public sealed class PlayerFilter
 
         if (!flagsOk) return false;
 
-        if (AddedWithinDays is { } days && !(details?.Added > DateTime.Now.AddDays(-days))) return false;
+        if (AddedWithinDays is { } days && !(details?.Added >= (days == 0 ? DateTime.Today : DateTime.Now.AddDays(-days)))) return false;
 
         if (MinMinutes is null && MaxMinutes is null) return true;
         if (details?.DurationMs is not { } duration) return false;

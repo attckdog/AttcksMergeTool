@@ -9,6 +9,7 @@ internal static class HelpTopics
             "- Open the Library page here and add the folders your videos and funscripts are in. Click OK, and the library fills in.",
             "- Double-click a video to play it.",
             "- To use a device, pick its COM port on the Device page here, then click Connect Device in the player.",
+            "- For more room, click the button at the top left, or press Ctrl+B, to shrink the menu to icons. Do it again to bring the names back.",
             "- Point at almost any button or setting to see what it does.",
             "A funscript belongs to the video of the same name: Scene.funscript goes with Scene.mp4, even in another folder. "
             + "Files such as Scene.roll.funscript and Scene.twist.funscript are its extra axes."
@@ -18,6 +19,9 @@ internal static class HelpTopics
             "- Select several videos with Ctrl or Shift, then use Tags or Add to Playlist. Right-click for everything else.",
             "- L marks a favorite. Delete flags a video to be deleted later; nothing goes until you click Delete Flagged and confirm.",
             "- Playlists and tags remember where a file is, so a video you move or rename outside the app drops out of them.",
+            "- Click a heading down the left, such as Authors, to hide or show what is under it.",
+            "- To see larger pictures side by side, choose Grid on the Library page here. Previews can also play there, all the time or as you point.",
+            "- Only one of several copies of the same video is shown. Point at it to see where the others are, or show them all from the Library page here.",
             "- If something new is missing, click Rescan.",
             "- If pictures are missing or wrong, use Force Generate Thumbnails on the Library page here."
         ]),

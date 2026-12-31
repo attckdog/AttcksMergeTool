@@ -25,6 +25,9 @@ internal sealed class PlayerSettingsPages : IDisposable
     private readonly FolderListEditor _scriptFolders = new() { Width = FoldersWidth };
     private readonly CheckBox _chkSubfolders = NewCheckBox("Include subfolders of every folder");
     private readonly CheckBox _chkCheckOnOpen = NewCheckBox("Check the folders for changes when the player opens");
+    private readonly CheckBox _chkHideCopies = NewCheckBox("Show only one of several copies of the same video");
+    private readonly ComboBox _cboLayout = NewCombo(300);
+    private readonly CheckBox _chkAlwaysPreview = NewCheckBox("Always play the previews of every video on show");
     private readonly CheckBox _chkPreviews = NewCheckBox("Play a short preview when you point at a video's picture");
 
     private readonly RemakeRow _thumbnails;
@@ -55,6 +58,11 @@ internal sealed class PlayerSettingsPages : IDisposable
         (ScriptCurve.Linear, "Linear (straight lines)")
     ];
 
+    private static readonly (LibraryLayout Layout, string Caption)[] Layouts = [
+        (LibraryLayout.List, "List, with small pictures"),
+        (LibraryLayout.Grid, "Grid, with large pictures")
+    ];
+
     private readonly IReadOnlyCollection<string> _videoExtensions;
     private readonly Func<DeviceSync?> _device;
 
@@ -75,6 +83,7 @@ internal sealed class PlayerSettingsPages : IDisposable
 
         foreach (int rate in BaudRates) _cboBaud.Items.Add(rate.ToString());
         foreach ((ScriptCurve _, string caption) in Curves) _cboCurve.Items.Add(caption);
+        foreach ((LibraryLayout _, string caption) in Layouts) _cboLayout.Items.Add(caption);
 
         var defaults = new PlayerSettings();
         Pages = [
@@ -109,8 +118,17 @@ internal sealed class PlayerSettingsPages : IDisposable
         AddRow(grid, string.Empty, _chkSubfolders);
         AddRow(grid, string.Empty, _chkCheckOnOpen);
         AddHint(grid, "The library is saved between sessions. The check reads only folder dates, so it is quick; Rescan lists every folder again.");
-        AddRow(grid, string.Empty, _chkPreviews);
-        AddHint(grid, "A preview is an animated GIF, made the first time you point at a video, which takes a second or so, and then kept. Each takes up to about 1 MB of disk space.");
+        AddRow(grid, string.Empty, _chkHideCopies);
+        AddHint(grid, "Copies are found by what is in them, whatever they are called. The one with the most script axes is shown. " +
+            "No file is changed; to remove copies and keep their scripts, use Find Duplicate Videos under Tools, Bulk Operations.");
+
+        _cboLayout.DropDownStyle = ComboBoxStyle.DropDownList;
+        AddRow(grid, "Show videos as:", _cboLayout);
+        AddRow(grid, "Moving previews:", _chkPreviews);
+        AddRow(grid, string.Empty, _chkAlwaysPreview);
+        _chkAlwaysPreview.CheckedChanged += (_, _) => _chkPreviews.Enabled = !_chkAlwaysPreview.Checked;
+        AddHint(grid, "A preview is an animated GIF, made the first time it is to be shown, which takes a second or so, and then kept. Each takes up to about 1 MB of disk space. " +
+            "Playing every one on show uses more memory and processor time, and those missing are made one after another, except while a video plays.");
 
         AddRow(grid, "Make again:", _thumbnails.Panel);
         AddRow(grid, string.Empty, _previews.Panel);
@@ -252,6 +270,9 @@ internal sealed class PlayerSettingsPages : IDisposable
         tips.SetToolTip(_scriptFolders, "Searched for funscripts, as well as the video folders.");
         tips.SetToolTip(_chkSubfolders, "Searches every folder under those listed, not just their top level.");
         tips.SetToolTip(_chkCheckOnOpen, "Finds videos and scripts added since last time. Turn off if your folders are slow to read; Rescan in the library still finds them.");
+        tips.SetToolTip(_chkHideCopies, "Point at a video in the library to see where its hidden copies are. Playlists still show every video you put in them.");
+        tips.SetToolTip(_cboLayout, "How the library lays out your videos. The grid has larger pictures, and the list fits more on a line about each video.");
+        tips.SetToolTip(_chkAlwaysPreview, "The pictures of all the videos you can see move, without pointing at them.");
         tips.SetToolTip(_chkPreviews, "Shows five moments from along the video.");
 
         tips.SetToolTip(_thumbnails.Button, "For pictures that are missing, wrong or out of date. Missing ones are also made by themselves. If you stop it, the rest keep the pictures they have.");
@@ -297,7 +318,10 @@ internal sealed class PlayerSettingsPages : IDisposable
     private void LoadLibrary(PlayerSettings settings) {
         _chkSubfolders.Checked = settings.IncludeSubfolders;
         _chkCheckOnOpen.Checked = settings.CheckForChangesOnOpen;
+        _chkHideCopies.Checked = settings.HideCopies;
+        _cboLayout.SelectedIndex = Math.Max(0, Array.FindIndex(Layouts, entry => entry.Layout == settings.Layout));
         _chkPreviews.Checked = settings.AnimatedPreviews;
+        _chkAlwaysPreview.Checked = settings.AlwaysPlayPreviews;
     }
 
     /// <remarks>Without the port, for the same reason.</remarks>
@@ -352,7 +376,10 @@ internal sealed class PlayerSettingsPages : IDisposable
         settings.ScriptFolders = [.. _scriptFolders.Folders];
         settings.IncludeSubfolders = _chkSubfolders.Checked;
         settings.CheckForChangesOnOpen = _chkCheckOnOpen.Checked;
+        settings.HideCopies = _chkHideCopies.Checked;
+        settings.Layout = Layouts[Math.Max(0, _cboLayout.SelectedIndex)].Layout;
         settings.AnimatedPreviews = _chkPreviews.Checked;
+        settings.AlwaysPlayPreviews = _chkAlwaysPreview.Checked;
 
         settings.SerialPort = _cboPort.Text.Trim();
         settings.BaudRate = int.TryParse(_cboBaud.Text, out int baud) ? baud : PlayerSettings.DefaultBaudRate;

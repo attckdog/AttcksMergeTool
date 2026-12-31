@@ -97,7 +97,8 @@ internal sealed class TempWorkspace : IDisposable
     /// </summary>
     public string WriteVideo(string fileName) {
         string path = PreparedPath(fileName);
-        File.WriteAllText(path, "not really a video");
+        // Each its own, or they would be copies of one another.
+        File.WriteAllText(path, $"not really a video: {fileName}");
         return path;
     }
 

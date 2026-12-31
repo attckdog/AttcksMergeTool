@@ -13,11 +13,11 @@ internal sealed class ThumbnailLoader : IDisposable
 {
     private const int Workers = 2;
 
-    /// <summary>Pictures kept in memory: many screenfuls, at around 50 KB each.</summary>
+    /// <summary>Pictures kept in memory: many screenfuls, at around 50 KB each in the list and 130 KB or more in the grid.</summary>
     private const int Kept = 600;
 
-    /// <summary>Requests that wait at most. Older ones are for rows long scrolled past.</summary>
-    private const int Waiting = 40;
+    /// <summary>Requests that wait at most. Older ones are for rows long scrolled past. More than the grid shows at once on a large screen.</summary>
+    private const int Waiting = 150;
 
     private readonly ThumbnailStore _store;
     private readonly Func<bool> _hold;
@@ -31,6 +31,10 @@ internal sealed class ThumbnailLoader : IDisposable
     private readonly LinkedList<Request> _wanted = new();
     private readonly SemaphoreSlim _signal = new(0);
     private CancellationTokenSource? _filling;
+
+    /// <summary>The size the pictures are kept at, which is that of the last one asked for.</summary>
+    private Size _size;
+
     private bool _disposed;
 
     private sealed record Request(string Video, FileStamp? Stamp, int? DurationMs, Size Size);
@@ -47,6 +51,11 @@ internal sealed class ThumbnailLoader : IDisposable
 
     /// <summary>The video's picture if it is loaded; otherwise null, and it is fetched.</summary>
     public Image? Get(string video, FileStamp? stamp, int? durationMs, Size size) {
+        if (size != _size) {
+            Forget();
+            _size = size;
+        }
+
         if (_images.TryGetValue(video, out Image? image)) return image;
         if (!_asked.Add(video)) return null;
 
@@ -62,6 +71,15 @@ internal sealed class ThumbnailLoader : IDisposable
 
         _signal.Release();
         return null;
+    }
+
+    /// <summary>Drops every picture, as they are to be drawn at another size.</summary>
+    private void Forget() {
+        lock (_wanted) _wanted.Clear();
+        foreach (Image? image in _images.Values) image?.Dispose();
+        _images.Clear();
+        _order.Clear();
+        _asked.Clear();
     }
 
     /// <summary>Drops the video's picture from memory, as there is a new one on disk, and has it drawn again.</summary>
@@ -110,8 +128,8 @@ internal sealed class ThumbnailLoader : IDisposable
                 string? path = await _store.EnsureAsync(request.Video, request.Stamp, request.DurationMs, _closing.Token);
                 Image? image = path is null ? null : Load(path, request.Size);
 
-                if (_ui is null) Keep(request.Video, image);
-                else _ui.Post(_ => Keep(request.Video, image), null);
+                if (_ui is null) Keep(request, image);
+                else _ui.Post(_ => Keep(request, image), null);
             }
         } catch (OperationCanceledException) {
             // The app is closing.
@@ -136,11 +154,15 @@ internal sealed class ThumbnailLoader : IDisposable
         }
     }
 
-    private void Keep(string video, Image? image) {
-        if (_disposed) {
+    private void Keep(Request request, Image? image) {
+        // Asked for before the size changed, and asked for again since if it is still on show.
+        if (_disposed || request.Size != _size) {
             image?.Dispose();
             return;
         }
+
+        string video = request.Video;
+        if (_images.Remove(video, out Image? old)) old?.Dispose();
 
         _images[video] = image;
         _order.Enqueue(video);

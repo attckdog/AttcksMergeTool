@@ -87,14 +87,7 @@ public static class DuplicateVideoFinder
             var paths = group.Select(entry => entry.Item.VideoPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             groups.Add(new DuplicateGroup(
-                [.. group.Select(entry => entry.Item)
-                    .OrderBy(item => Has(player.DeleteFlags, item.VideoPath))
-                    .ThenByDescending(item => axes[item.VideoPath])
-                    .ThenByDescending(item => Uses(player, item.VideoPath))
-                    .ThenBy(item => item.VideoPath.Count(letter => letter == Path.DirectorySeparatorChar))
-                    // What a copy adds to the name, such as " (1)", makes it longer.
-                    .ThenBy(item => item.Name.Length)
-                    .ThenBy(item => item.VideoPath, StringComparer.OrdinalIgnoreCase)],
+                [.. BestFirst(group.Select(entry => entry.Item), player, item => axes[item.VideoPath])],
                 group[0].Bytes) {
                 Contents = contents,
                 Shared = contents.Keys.Where(file => users[file].Any(user => !paths.Contains(user))).ToHashSet(StringComparer.OrdinalIgnoreCase)
@@ -103,6 +96,16 @@ public static class DuplicateVideoFinder
 
         return new DuplicatePlan([.. groups.OrderBy(group => group.Videos[0].Name, StringComparer.OrdinalIgnoreCase).ThenBy(group => group.Videos[0].VideoPath, StringComparer.OrdinalIgnoreCase)], scan.MissingFolders);
     }
+
+    /// <summary>Copies of one video, the one to keep first. The library shows that one too.</summary>
+    internal static IEnumerable<PlayerItem> BestFirst(IEnumerable<PlayerItem> copies, PlayerSettings player, Func<PlayerItem, int> axesOf) =>
+        copies.OrderBy(item => Has(player.DeleteFlags, item.VideoPath))
+            .ThenByDescending(axesOf)
+            .ThenByDescending(item => Uses(player, item.VideoPath))
+            .ThenBy(item => item.VideoPath.Count(letter => letter == Path.DirectorySeparatorChar))
+            // What a copy adds to the name, such as " (1)", makes it longer.
+            .ThenBy(item => item.Name.Length)
+            .ThenBy(item => item.VideoPath, StringComparer.OrdinalIgnoreCase);
 
     private static int Uses(PlayerSettings player, string video) =>
         player.Playlists.Concat(player.Tags).Count(list => list.Contains(video)) + (Has(player.Favorites, video) ? 1 : 0);
@@ -194,7 +197,7 @@ public static class DuplicateVideoFinder
     }
 
     /// <summary>A hash of pieces from along the file, or null when it cannot be read. The whole is compared before one is removed.</summary>
-    private static async Task<string?> SampleAsync(string path, long bytes, CancellationToken cancellationToken) {
+    internal static async Task<string?> SampleAsync(string path, long bytes, CancellationToken cancellationToken) {
         try {
             using FileStream file = Open(path);
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);

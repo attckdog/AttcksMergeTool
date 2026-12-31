@@ -15,6 +15,17 @@ public class PlayerFilterTests
     private static VideoDetails Minutes(double minutes, int axes) => new((int)(minutes * 60_000), axes, DateTime.MinValue);
 
     [Fact]
+    public void AddedTodayStartsAtMidnight() {
+        var filter = new PlayerFilter { AddedWithinDays = 0 };
+        VideoDetails Added(DateTime when) => new(null, 0, when, when);
+
+        Assert.True(filter.IsActive);
+        Assert.True(filter.Matches(Item("A"), Added(DateTime.Today), false, false));
+        Assert.False(filter.Matches(Item("A"), Added(DateTime.Today.AddSeconds(-1)), false, false));
+        Assert.False(filter.Matches(Item("A"), null, false, false));
+    }
+
+    [Fact]
     public void Every_word_of_the_text_must_appear_in_the_name() {
         var filter = new PlayerFilter { Text = "blue scene" };
 
