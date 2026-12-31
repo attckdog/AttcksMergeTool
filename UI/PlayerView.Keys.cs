@@ -73,6 +73,12 @@ public sealed partial class PlayerView
             case PlayerCommand.Previous:
                 PlayRelative(-1);
                 break;
+            case PlayerCommand.NextChapter:
+                GoToChapter(forward: true);
+                break;
+            case PlayerCommand.PreviousChapter:
+                GoToChapter(forward: false);
+                break;
             case PlayerCommand.ToggleShuffle:
                 _chkShuffle.Checked = !_chkShuffle.Checked;
                 ShowMessage(_chkShuffle.Checked ? "Shuffle on" : "Shuffle off");

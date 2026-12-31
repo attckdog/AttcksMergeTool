@@ -59,6 +59,7 @@ public sealed partial class LibraryView : UserControl
     private readonly Action _saveSettings;
     private readonly ScriptPicker _scripts;
     private readonly ThumbnailLoader _thumbnails;
+    private readonly HoverPreview _preview;
 
     private readonly CategoryList _categories = new();
     private readonly Label _lblTitle = new() { AutoSize = true, UseMnemonic = false, Margin = new Padding(0) };
@@ -111,7 +112,9 @@ public sealed partial class LibraryView : UserControl
         _library = library;
         _saveSettings = saveSettings;
         _scripts = new ScriptPicker(library, this, ShowMessage);
-        _thumbnails = new ThumbnailLoader(new ThumbnailStore(ThumbnailStore.DefaultFolder, ProcessRunner.Default, ffmpegPath), playing);
+        var pictures = new ThumbnailStore(ThumbnailStore.DefaultFolder, ProcessRunner.Default, ffmpegPath);
+        _thumbnails = new ThumbnailLoader(pictures, playing);
+        _preview = new HoverPreview(pictures, RedrawVideo);
         _thumbnails.Loaded += RedrawVideo;
 
         BuildUi();
@@ -339,6 +342,9 @@ public sealed partial class LibraryView : UserControl
         // Once for each set of videos.
         string set = $"{_library.Items.Count}|{_library.Items[0].VideoPath}|{_library.Items[^1].VideoPath}";
         if (set == _filledFor) return;
+
+        // The library is listed before its lengths are read, and without one a picture is of the first frame.
+        if (_library.Items.Any(item => _library.DetailsOf(item) is null)) return;
 
         _filledFor = set;
         _thumbnails.Fill([.. _library.Items.Select(item => (item.VideoPath, _library.StampOf(item), _library.DetailsOf(item)?.DurationMs))]);
@@ -593,6 +599,12 @@ public sealed partial class LibraryView : UserControl
         ShowMessage($"Sent {deleted} video{(deleted == 1 ? "" : "s")} to the Recycle Bin");
     }
 
+    /// <remarks>The list itself is not told when it is the view that is hidden.</remarks>
+    protected override void OnVisibleChanged(EventArgs e) {
+        base.OnVisibleChanged(e);
+        if (!Visible) _preview.Leave();
+    }
+
     protected override void Dispose(bool disposing) {
         if (disposing) {
             _library.Changed -= Reload;
@@ -601,6 +613,7 @@ public sealed partial class LibraryView : UserControl
             _library.Message -= ShowMessage;
 
             _thumbnails.Dispose();
+            _preview.Dispose();
             _typing.Dispose();
             _messageTimer.Dispose();
             _toolTip.Dispose();

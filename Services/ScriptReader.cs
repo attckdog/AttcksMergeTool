@@ -16,12 +16,16 @@ public static class ScriptReader
         Funscript script = JsonSerializer.Deserialize<Funscript>(content, ReadOptions) ?? new Funscript();
 
         // "null" is a valid entry to the JSON reader, but no caller expects one in these lists.
-        script.Actions?.RemoveAll(action => action is null);
+        script.Actions?.RemoveAll(IsUnusable);
         script.Axes?.RemoveAll(axis => axis is null);
-        foreach (FunscriptAxis axis in script.Axes ?? []) axis.Actions?.RemoveAll(action => action is null);
+        foreach (FunscriptAxis axis in script.Axes ?? []) axis.Actions?.RemoveAll(IsUnusable);
 
         return script;
     }
+
+    /// <summary>One bad keyframe is left out rather than losing the script to it.</summary>
+    private static bool IsUnusable(ActionPoint? action) =>
+        action is null || action.At == WholeNumberConverter.Unusable || action.Pos == WholeNumberConverter.Unusable;
 
     /// <summary>
     /// How much timeline a scene would occupy: its latest keyframe across the main document,

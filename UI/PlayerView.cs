@@ -14,8 +14,8 @@ namespace AttcksMergeTool.UI;
 /// </summary>
 /// <remarks>
 /// It plays on, and goes on driving the device, while another view is on show. Split by concern:
-/// this file is playback and the device, what plays next is in <c>PlayerView.Queue.cs</c> and the
-/// hotkeys in <c>PlayerView.Keys.cs</c>.
+/// this file is playback and the device, what plays next is in <c>PlayerView.Queue.cs</c>, chapters
+/// in <c>PlayerView.Chapters.cs</c> and the hotkeys in <c>PlayerView.Keys.cs</c>.
 /// </remarks>
 public sealed partial class PlayerView : UserControl
 {
@@ -229,17 +229,19 @@ public sealed partial class PlayerView : UserControl
         SetDeviceStatus("Device not connected.", Theme.MutedText);
     }
 
+    /// <summary>The seek bar along the top, at full width so that chapters can be told apart, and the buttons beneath.</summary>
     private TableLayoutPanel BuildTransport() {
         var bar = new TableLayoutPanel {
             Dock = DockStyle.Fill,
             AutoSize = true,
-            ColumnCount = 10,
+            ColumnCount = 11,
+            RowCount = 2,
             BackColor = Theme.Toolbar,
             Padding = new Padding(6, 4, 6, 4),
             Margin = new Padding(0, 4, 0, 0)
         };
 
-        for (int i = 0; i < 10; i++) bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        for (int i = 0; i < 11; i++) bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         bar.ColumnStyles[6] = new ColumnStyle(SizeType.Percent, 100);
 
         _volume.Width = LogicalToDeviceUnits(90);
@@ -261,6 +263,7 @@ public sealed partial class PlayerView : UserControl
 
         foreach (Button button in new[] { _btnPrevious, _btnPlay, _btnStop, _btnNext, _btnFullscreen }) button.TabStop = false;
 
+        WireChapters();
         _seek.MouseDown += (_, _) => _seeking = true;
         _seek.MouseUp += (_, _) => {
             _seeking = false;
@@ -272,8 +275,15 @@ public sealed partial class PlayerView : UserControl
             if (!_loadingSettings) Settings.Volume = _volume.Value;
         };
 
-        bar.Controls.AddRange([_btnPrevious, _btnPlay, _btnStop, _btnNext, _chkShuffle, _lblTime, _seek,
-            new Label { Text = "Volume", AutoSize = true, Margin = new Padding(8, 0, 0, 0) }, _volume, _btnFullscreen]);
+        bar.Controls.AddRange([_btnPrevious, _btnPlay, _btnStop, _btnNext, _chkShuffle, _lblTime]);
+        bar.Controls.Add(_btnChapters, 7, 1);
+        bar.Controls.Add(new Label { Text = "Volume", AutoSize = true, Margin = new Padding(8, 0, 0, 0) }, 8, 1);
+        bar.Controls.Add(_volume, 9, 1);
+        bar.Controls.Add(_btnFullscreen, 10, 1);
+        for (int column = 0; column <= 5; column++) bar.SetCellPosition(bar.Controls[column], new TableLayoutPanelCellPosition(column, 1));
+
+        bar.Controls.Add(_seek, 0, 0);
+        bar.SetColumnSpan(_seek, bar.ColumnCount);
 
         // Every control in the middle of the strip, whatever its height.
         foreach (Control control in bar.Controls) {
@@ -366,6 +376,7 @@ public sealed partial class PlayerView : UserControl
         ReleaseFocus();
 
         ShowScriptOf(item);
+        ReadVideoChapters(item);
         ReadAuthors(item);
     }
 
@@ -401,6 +412,7 @@ public sealed partial class PlayerView : UserControl
 
         StopPlayback();
         _current = null;
+        _videoMarks = [];
         ShowNoScript();
         UpdateScriptButton();
     }
@@ -408,6 +420,7 @@ public sealed partial class PlayerView : UserControl
     private void ShowNoScript() {
         _overview = null;
         _scriptView.Overview = null;
+        ShowMarks();
         if (_runner is { } runner) runner.Sync.Script = null;
     }
 
@@ -454,10 +467,11 @@ public sealed partial class PlayerView : UserControl
     /// so the playhead and a click on the rows line up with the seek bar.
     /// </summary>
     private void FitScriptToVideo() {
+        ShowMarks();
         if (_overview is not { } overview) return;
 
         long length = _player.Length;
-        _scriptView.Overview = length > overview.DurationMs ? overview with { DurationMs = (int)length } : overview;
+        _scriptView.Overview = overview with { DurationMs = (int)Math.Max(length, overview.DurationMs), Marks = _marks };
         ApplyScriptVisibility();
     }
 
@@ -483,6 +497,7 @@ public sealed partial class PlayerView : UserControl
     }
 
     private void SeekTo(int ms) {
+        _jumped = null;
         if (_player.Media is null || !_player.IsSeekable) return;
         _player.Time = Math.Clamp(ms, 0, Math.Max(0, _player.Length - 500));
     }
@@ -503,6 +518,7 @@ public sealed partial class PlayerView : UserControl
 
         if (!_seeking && length > 0) _seek.Value = (int)Math.Clamp(time * SeekScale / length, 0, SeekScale);
 
+        UpdateChapterButton();
         _scriptView.PlayheadMs = _player.Media is null ? null : time;
     }
 
@@ -702,6 +718,7 @@ public sealed partial class PlayerView : UserControl
             _uiTimer.Dispose();
             _toolTip.Dispose();
             _scriptMenu.Dispose();
+            _chapterMenu.Dispose();
 
             // Stop before disposing: VLC tears down the output window on Stop, and the view must
             // still exist for it.

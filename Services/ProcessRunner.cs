@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 
 namespace AttcksMergeTool.Services;
 
@@ -29,7 +30,10 @@ public sealed class ProcessRunner : IProcessRunner
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
-            RedirectStandardError = true
+            RedirectStandardError = true,
+            // ffmpeg and ffprobe write UTF-8 whatever the system's code page, such as chapter names.
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
         };
 
         foreach (string argument in arguments) {

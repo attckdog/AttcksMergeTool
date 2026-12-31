@@ -53,6 +53,23 @@ public sealed class FFprobe : IMediaProbe
             : null;
     }
 
+    /// <summary>The chapters written in <paramref name="filePath"/> itself; none when it could not be read.</summary>
+    public async Task<IReadOnlyList<SceneMark>> GetChaptersAsync(string filePath, CancellationToken cancellationToken = default) {
+        try {
+            return SceneMarks.OfProbe(await _runner.RunAsync(_executable, [
+                "-v", "error",
+                "-show_chapters",
+                "-of", "json",
+                filePath
+            ], cancellationToken));
+        } catch (OperationCanceledException) {
+            throw;
+        } catch (Exception) {
+            // No ffprobe, or a file it cannot read: the video still plays, without its chapters.
+            return [];
+        }
+    }
+
     /// <inheritdoc />
     public async Task<bool> HasAudioAsync(
         string filePath,

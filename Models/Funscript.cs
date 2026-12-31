@@ -15,7 +15,7 @@ public class Funscript
 {
     [JsonPropertyName("version")] public string Version { get; set; } = "1.0";
     [JsonPropertyName("inverted")] public bool Inverted { get; set; }
-    [JsonPropertyName("range")] public int Range { get; set; } = 100;
+    [JsonPropertyName("range"), JsonConverter(typeof(WholeNumberConverter))] public int Range { get; set; } = 100;
     [JsonPropertyName("metadata")] public FunscriptMetadata? Metadata { get; set; }
     [JsonPropertyName("actions")] public List<ActionPoint>? Actions { get; set; }
     [JsonPropertyName("bookmarks")] public List<Bookmark>? Bookmarks { get; set; }

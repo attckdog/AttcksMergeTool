@@ -22,6 +22,7 @@ public sealed class PlayerSettingsForm : Form
     private readonly FolderListEditor _scriptFolders = new() { Dock = DockStyle.Fill };
     private readonly CheckBox _chkSubfolders = NewCheckBox("Include subfolders of every folder");
     private readonly CheckBox _chkCheckOnOpen = NewCheckBox("Check the folders for changes when the player opens");
+    private readonly CheckBox _chkPreviews = NewCheckBox("Play a short preview when you point at a video's picture");
 
     private readonly ComboBox _cboPort = NewCombo(160);
     private readonly ComboBox _cboBaud = NewCombo(120);
@@ -98,6 +99,8 @@ public sealed class PlayerSettingsForm : Form
         AddRow(grid, string.Empty, _chkSubfolders);
         AddRow(grid, string.Empty, _chkCheckOnOpen);
         AddHint(grid, "The library is saved between sessions. The check reads only folder dates, so it is quick; Rescan lists every folder again.");
+        AddRow(grid, string.Empty, _chkPreviews);
+        AddHint(grid, "A preview is an animated GIF, made the first time you point at a video, which takes a second or so, and then kept. Each takes up to about 1 MB of disk space.");
 
         AddHeading(grid, "Device (TCode over USB serial)");
 
@@ -209,6 +212,7 @@ public sealed class PlayerSettingsForm : Form
         _scriptFolders.Folders = _settings.ScriptFolders;
         _chkSubfolders.Checked = _settings.IncludeSubfolders;
         _chkCheckOnOpen.Checked = _settings.CheckForChangesOnOpen;
+        _chkPreviews.Checked = _settings.AnimatedPreviews;
 
         FillPorts(_settings.SerialPort);
 
@@ -244,6 +248,7 @@ public sealed class PlayerSettingsForm : Form
         _settings.ScriptFolders = [.. _scriptFolders.Folders];
         _settings.IncludeSubfolders = _chkSubfolders.Checked;
         _settings.CheckForChangesOnOpen = _chkCheckOnOpen.Checked;
+        _settings.AnimatedPreviews = _chkPreviews.Checked;
 
         _settings.SerialPort = _cboPort.Text.Trim();
         _settings.BaudRate = int.TryParse(_cboBaud.Text, out int baud) ? baud : PlayerSettings.DefaultBaudRate;
