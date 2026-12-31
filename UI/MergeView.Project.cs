@@ -3,8 +3,8 @@ using AttcksMergeTool.Services;
 
 namespace AttcksMergeTool.UI;
 
-/// <summary>Merging a playlist from the player: its videos fill the list in place of the input folder's.</summary>
-public sealed partial class MainForm
+/// <summary>Merging a playlist from the library: its videos fill the list in place of the input folder's.</summary>
+public sealed partial class MergeView
 {
     /// <summary>The playlist being merged, or null while the list shows the input folder.</summary>
     private MergeProject? _project;
@@ -64,7 +64,7 @@ public sealed partial class MainForm
             if (answer != DialogResult.OK) return;
         }
 
-        _settings.InputFolder = dialog.SelectedPath;
+        Settings.InputFolder = dialog.SelectedPath;
         SaveSettings();
         UpdateInputFolderToolTip();
 
@@ -76,10 +76,7 @@ public sealed partial class MainForm
         _toolTip.SetToolTip(_btnChooseInput, $"Chooses the folder scanned for source videos and funscripts. Now: {InputFolder}");
 
     /// <summary>Puts <paramref name="project"/>'s videos in the list, ready to arrange, trim and merge.</summary>
-    private void OpenProject(MergeProject project) {
-        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-        Activate();
-
+    public void OpenProject(MergeProject project) {
         if (_jobCancellation is not null) {
             MessageBox.Show(this, "A merge is running. Open the playlist again when it has finished.",
                 "Merge Playlist", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -148,7 +145,7 @@ public sealed partial class MainForm
         var scenes = new Dictionary<string, SceneScripts>(StringComparer.OrdinalIgnoreCase);
 
         if (_project is { } project) {
-            foreach (MergeProjectScene scene in project.CurrentScenes(_settings.VideoExtensions)) {
+            foreach (MergeProjectScene scene in project.CurrentScenes(Settings.VideoExtensions)) {
                 if (scene.Scripts is { } scripts) scenes[scene.VideoPath] = scripts;
             }
 
@@ -156,7 +153,7 @@ public sealed partial class MainForm
         }
 
         Dictionary<string, SceneScripts> byName = SceneScriptIndex
-            .Build(InputFolder, _settings.VideoExtensions, InputScan)
+            .Build(InputFolder, Settings.VideoExtensions, InputScan)
             .ToDictionary(scene => scene.Name, StringComparer.OrdinalIgnoreCase);
 
         foreach (VideoSegmentSettings video in _videoSettings) {

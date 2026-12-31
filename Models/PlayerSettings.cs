@@ -84,6 +84,9 @@ public sealed class PlayerSettings
 
     public bool ShowScript { get; set; } = true;
 
+    /// <summary>Whether the player lists what plays next beside the picture.</summary>
+    public bool ShowQueue { get; set; } = true;
+
     /// <summary>0 to 100.</summary>
     public int Volume { get; set; } = 80;
 
@@ -153,8 +156,11 @@ public sealed class PlayerSettings
 
     public List<Playlist> Playlists { get; set; } = [];
 
-    /// <summary>The playlist the list shows, by name; empty for every video in the library.</summary>
-    public string ActivePlaylist { get; set; } = string.Empty;
+    /// <summary>The user's own tags. A tag is a named set of videos, so it is kept just as a playlist is.</summary>
+    public List<Playlist> Tags { get; set; } = [];
+
+    /// <summary>What the library shows: every video, a playlist, an author and so on.</summary>
+    public Services.LibraryCategory Category { get; set; } = Services.LibraryCategory.All;
 
     /// <summary>Start a playlist again from the top once its last video ends.</summary>
     public bool RepeatPlaylist { get; set; }
@@ -180,6 +186,10 @@ public sealed class PlayerSettings
     /// <summary>The playlist named <paramref name="name"/>, case ignored, or null.</summary>
     public Playlist? FindPlaylist(string? name) =>
         string.IsNullOrWhiteSpace(name) ? null : Playlists.FirstOrDefault(playlist => string.Equals(playlist.Name, name.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The tag named <paramref name="name"/>, case ignored, or null.</summary>
+    public Playlist? FindTag(string? name) =>
+        string.IsNullOrWhiteSpace(name) ? null : Tags.FirstOrDefault(tag => string.Equals(tag.Name, name.Trim(), StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The SR6 setup the player starts with, carried over from a tuned MultiFunPlayer profile:
@@ -222,6 +232,7 @@ public sealed class PlayerSettings
         copy.ScriptChoices = new Dictionary<string, string>(ScriptChoices, StringComparer.OrdinalIgnoreCase);
         copy.Filter = Filter.Clone();
         copy.Playlists = [.. Playlists.Select(playlist => playlist.Clone())];
+        copy.Tags = [.. Tags.Select(tag => tag.Clone())];
 
         return copy;
     }
@@ -247,7 +258,8 @@ public sealed class PlayerSettings
         Filter ??= new Services.PlayerFilter();
         Filter.Text ??= string.Empty;
         Playlists = Playlist.CleanAll(Playlists);
-        ActivePlaylist = FindPlaylist(ActivePlaylist)?.Name ?? string.Empty;
+        Tags = Playlist.CleanAll(Tags);
+        Category ??= Services.LibraryCategory.All;
 
         Volume = Math.Clamp(Volume, 0, 100);
         BaudRate = BaudRate > 0 ? BaudRate : DefaultBaudRate;

@@ -83,9 +83,9 @@ public static class PlayerHotkeys
         ([Keys.H], PlayerCommand.HomeDevice, "Home the device"),
         ([Keys.L], PlayerCommand.ToggleFavorite, "Favorite on / off"),
         ([Keys.Delete], PlayerCommand.ToggleDeleteFlag, "Flag for delete on / off"),
-        ([Keys.Control | Keys.F], PlayerCommand.FocusFilter, "Search the list"),
-        ([Keys.Alt | Keys.Up], PlayerCommand.MoveUpInPlaylist, "Move the selected video up the playlist"),
-        ([Keys.Alt | Keys.Down], PlayerCommand.MoveDownInPlaylist, "Move the selected video down the playlist"),
+        ([Keys.Control | Keys.F], PlayerCommand.FocusFilter, "Search the library"),
+        ([Keys.Alt | Keys.Up], PlayerCommand.MoveUpInPlaylist, "Move the selected video up its playlist, in the library"),
+        ([Keys.Alt | Keys.Down], PlayerCommand.MoveDownInPlaylist, "Move the selected video down its playlist, in the library"),
         ([Keys.F1], PlayerCommand.ShowKeys, "Show these keys")
     ];
 
@@ -97,6 +97,15 @@ public static class PlayerHotkeys
 
     /// <summary>Keys that still work while typing in a field.</summary>
     private static readonly HashSet<PlayerCommand> FieldCommands = [PlayerCommand.ShowKeys, PlayerCommand.FocusFilter];
+
+    /// <summary>What the library hands on to the player, which plays on while the library is on show.</summary>
+    private static readonly HashSet<PlayerCommand> LibraryCommands = [
+        PlayerCommand.PlayPause, PlayerCommand.Stop, PlayerCommand.Next, PlayerCommand.Previous, PlayerCommand.ToggleShuffle,
+        PlayerCommand.Mute, PlayerCommand.ToggleDevice, PlayerCommand.HomeDevice
+    ];
+
+    /// <summary>Whether <paramref name="command"/> reaches the player from the library.</summary>
+    public static bool WorksFromLibrary(PlayerCommand command) => LibraryCommands.Contains(command);
 
     /// <summary>The command for <paramref name="keyData"/> given what has focus, or null to let the control have the key.</summary>
     public static PlayerCommand? Find(Keys keyData, bool typing, bool inList) {
@@ -110,7 +119,9 @@ public static class PlayerHotkeys
     /// <summary>The help text: every binding with its keys.</summary>
     public static string Help() =>
         string.Join("\r\n", Bindings.Select(binding => $"{string.Join(" / ", binding.Keys.Take(2).Select(Describe)) + (binding.Keys.Length > 2 ? " ... 9" : ""),-22}{binding.Description}"))
-        + "\r\n\r\nWhile the video list has focus, the arrows, Page Up/Down, Home and End move through it and "
+        + "\r\n\r\nCtrl+1, Ctrl+2 and Ctrl+3 go to the library, the player and the tools. In the library, play / pause, "
+        + "stop, next, previous, shuffle, mute and the device keys still reach the player."
+        + "\r\n\r\nWhile a video list has focus, the arrows, Page Up/Down, Home and End move through it and "
         + "Enter plays. Press Escape to give the keys back to the player.";
 
     private static string Describe(Keys keys) {

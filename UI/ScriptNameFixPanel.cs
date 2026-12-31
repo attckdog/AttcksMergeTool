@@ -24,7 +24,11 @@ public sealed class ScriptNameFixPanel : UserControl
     /// </summary>
     private const int AutoCheckScore = 95;
 
-    private readonly AppSettings _settings;
+    private readonly Func<AppSettings> _getSettings;
+    private readonly Action<SceneScripts> _viewScript;
+
+    /// <summary>Asked for each time, because the options dialog replaces them wholesale.</summary>
+    private AppSettings _settings => _getSettings();
 
     private readonly FolderListEditor _videoFolders = new() { Dock = DockStyle.Fill, Height = FolderListEditor.CompactHeight };
     private readonly FolderListEditor _scriptFolders = new() { Dock = DockStyle.Fill, Height = FolderListEditor.CompactHeight };
@@ -70,8 +74,9 @@ public sealed class ScriptNameFixPanel : UserControl
     /// <summary>Set while a row is double-clicked, which opens it rather than checking it.</summary>
     private bool _opening;
 
-    public ScriptNameFixPanel(AppSettings settings) {
-        _settings = settings;
+    public ScriptNameFixPanel(Func<AppSettings> settings, Action<SceneScripts> viewScript) {
+        _getSettings = settings;
+        _viewScript = viewScript;
         Dock = DockStyle.Fill;
 
         BuildUi();
@@ -81,7 +86,7 @@ public sealed class ScriptNameFixPanel : UserControl
     /// <summary>Whether any script was renamed or copied, which the caller may want to rescan for.</summary>
     [Browsable(false)]
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-    public bool ChangedFiles { get; private set; }
+    public bool ChangedFiles { get; set; }
 
     /// <summary>Whether a search or a rename is running, when the window should not close.</summary>
     [Browsable(false)]
@@ -708,9 +713,7 @@ public sealed class ScriptNameFixPanel : UserControl
     private void ViewMerge() {
         if (_list.SelectedItems.Count == 0 || _list.SelectedItems[0].Tag is not AxisMergeCandidate candidate) return;
 
-        using var viewer = new ScriptViewerForm { Text = $"Script Viewer - {candidate.ScriptName}" };
-        viewer.Shown += async (_, _) => await viewer.Viewer.ShowAsync(candidate.Scene);
-        viewer.ShowDialog(FindForm());
+        _viewScript(candidate.Scene);
     }
 
     private async Task MergeAsync() {

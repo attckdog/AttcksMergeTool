@@ -22,7 +22,11 @@ public sealed record AxisTrack(string Axis, string SourcePath, IReadOnlyList<Act
 /// <summary>Every axis of one scene, on a shared timeline.</summary>
 /// <param name="Title">The main script's file name, or the scene name when there is none.</param>
 /// <param name="DurationMs">The timeline's length: the video's, when the script records it, else the last keyframe.</param>
-public sealed record ScriptOverview(string Title, IReadOnlyList<AxisTrack> Tracks, int DurationMs);
+public sealed record ScriptOverview(string Title, IReadOnlyList<AxisTrack> Tracks, int DurationMs)
+{
+    /// <summary>Who the main script says made it, or null.</summary>
+    public string? Creator { get; init; }
+}
 
 /// <summary>Reads a scene's scripts and works out the numbers the script viewer draws.</summary>
 public static class ScriptAnalysis
@@ -123,6 +127,7 @@ public static class ScriptAnalysis
     public static async Task<ScriptOverview> LoadAsync(SceneScripts scene, CancellationToken cancellationToken = default) {
         var tracks = new List<AxisTrack>();
         int durationMs = 0;
+        string? creator = null;
 
         void Add(string axis, string source, List<ActionPoint>? actions, bool generated) {
             if (actions is not { Count: > 0 }) return;
@@ -140,6 +145,7 @@ public static class ScriptAnalysis
                 Add(FunscriptAxisMap.Resolve(axis.Id, axis.Id), main, axis.Actions, generated);
             }
 
+            creator = script.Metadata?.Creator?.Trim() is { Length: > 0 } name ? name : null;
             if (script.Metadata is { Duration: > 0 } metadata) durationMs = ToMs(metadata.Duration);
         }
 
@@ -158,7 +164,7 @@ public static class ScriptAnalysis
 
         string title = scene.MainScriptPath is { } path ? Path.GetFileName(path) : scene.Name;
 
-        return new ScriptOverview(title, [.. tracks.OrderBy(track => OrderOf(track.Axis)).ThenBy(track => track.Axis, StringComparer.OrdinalIgnoreCase)], durationMs);
+        return new ScriptOverview(title, [.. tracks.OrderBy(track => OrderOf(track.Axis)).ThenBy(track => track.Axis, StringComparer.OrdinalIgnoreCase)], durationMs) { Creator = creator };
     }
 
 

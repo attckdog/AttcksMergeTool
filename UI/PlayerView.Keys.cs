@@ -1,45 +1,34 @@
+using AttcksMergeTool.Services;
+
 using LibVLCSharp.Shared;
 
 namespace AttcksMergeTool.UI;
 
 /// <summary>The player's hotkeys, and the messages that confirm what each one did.</summary>
-public sealed partial class PlayerForm
+public sealed partial class PlayerView
 {
     private const float MinRate = 0.25F;
     private const float MaxRate = 4F;
 
-    protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
-        Control? focused = FocusedControl();
-        bool typing = focused is TextBoxBase or UpDownBase or ComboBox || focused?.Parent is UpDownBase;
-        bool inList = focused == _lstVideos;
+    /// <summary>Takes a key pressed anywhere in the window while the player is on show. False leaves it to the control.</summary>
+    /// <param name="typing">Whether the focus is in a field that takes text.</param>
+    public bool HandleKey(Keys keyData, bool typing) {
+        bool inList = _lstQueue.Focused;
 
-        // Escape leaves a field or the list, handing the keys back to the player, before it
-        // means leaving fullscreen.
+        // Escape leaves the list, handing the keys back to the player, before it means leaving
+        // fullscreen.
         if (keyData == Keys.Escape && (typing || inList)) {
-            ActiveControl = null;
+            ReleaseFocus();
             return true;
         }
 
-        if (PlayerHotkeys.Find(keyData, typing, inList) is not { } command) return base.ProcessCmdKey(ref msg, keyData);
+        if (PlayerHotkeys.Find(keyData, typing, inList) is not { } command) return false;
 
         Execute(command, keyData);
         return true;
     }
 
-    /// <summary>
-    /// The control with the focus. The form's own <see cref="ContainerControl.ActiveControl"/>
-    /// stops at the first container on the way down - here the split between the list and the
-    /// picture - so it never names the search box or the list themselves.
-    /// </summary>
-    private Control? FocusedControl() {
-        Control? control = ActiveControl;
-
-        while (control is ContainerControl { ActiveControl: { } inner } && inner != control) control = inner;
-
-        return control;
-    }
-
-    private void Execute(PlayerCommand command, Keys keyData) {
+    public void Execute(PlayerCommand command, Keys keyData = Keys.None) {
         switch (command) {
             case PlayerCommand.PlayPause:
                 TogglePlay();
@@ -118,7 +107,7 @@ public sealed partial class PlayerForm
                 _chkShowScript.Checked = !_chkShowScript.Checked;
                 break;
             case PlayerCommand.NextScript:
-                NextScript();
+                if (Target is { } item) _scripts.Next(item);
                 break;
             case PlayerCommand.OffsetDown:
                 ChangeOffset(-PlayerHotkeys.OffsetStepMs);
@@ -135,26 +124,39 @@ public sealed partial class PlayerForm
                 ShowMessage(_runner is null ? "No device connected" : "Device homed");
                 break;
             case PlayerCommand.ToggleFavorite:
-                ToggleFlag(FlagTarget, favorite: true);
+                ToggleFlag(favorite: true);
                 break;
             case PlayerCommand.ToggleDeleteFlag:
-                ToggleFlag(FlagTarget, favorite: false);
+                ToggleFlag(favorite: false);
                 break;
             case PlayerCommand.FocusFilter:
                 if (_fullscreen) ToggleFullscreen();
-                _txtFilter.Focus();
-                _txtFilter.SelectAll();
+                SearchRequested?.Invoke();
                 break;
             case PlayerCommand.MoveUpInPlaylist:
-                MoveInPlaylist(-1);
-                break;
             case PlayerCommand.MoveDownInPlaylist:
-                MoveInPlaylist(1);
+                ShowMessage("Open the playlist in the library to put its videos in order");
                 break;
             case PlayerCommand.ShowKeys:
-                ShowKeys();
+                ShowKeys(this);
                 break;
         }
+    }
+
+    /// <summary>The video a key acts on: the one playing, or else the one selected up next.</summary>
+    private PlayerItem? Target => _current ?? SelectedItem;
+
+    private void ToggleFlag(bool favorite) {
+        if (Target is not { } item) return;
+
+        bool on = favorite ? !_library.IsFavorite(item) : !_library.IsFlagged(item);
+
+        if (favorite) _library.SetFavorite([item], on);
+        else _library.SetFlagged([item], on);
+
+        ShowMessage(favorite
+            ? on ? $"\u2605 Favorite: {item.Name}" : $"Not a favorite: {item.Name}"
+            : on ? $"\u2715 Flagged for delete: {item.Name}" : $"Delete flag removed: {item.Name}");
     }
 
     private void SetRate(float rate) {
@@ -172,7 +174,8 @@ public sealed partial class PlayerForm
         ShowMessage($"Script offset {Settings.OffsetMs:+0;-0;0} ms");
     }
 
-    private void ShowKeys() {
+    /// <summary>Shows every key and what it does, over <paramref name="owner"/>.</summary>
+    public static void ShowKeys(IWin32Window owner) {
         using var dialog = new Form {
             Text = "Player Keys",
             Size = new Size(640, 820),
@@ -202,7 +205,7 @@ public sealed partial class PlayerForm
             if (e.KeyCode is Keys.Escape or Keys.F1) dialog.Close();
         };
 
-        dialog.ShowDialog(this);
+        dialog.ShowDialog(owner);
     }
 
     /// <summary>
@@ -211,6 +214,7 @@ public sealed partial class PlayerForm
     /// </summary>
     private void ShowMessage(string text) {
         _lblMessage.Text = text;
+        _lblMessage.ForeColor = Theme.Link;
 
         if (_player.Media is null) return;
 

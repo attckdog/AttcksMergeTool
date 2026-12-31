@@ -3,10 +3,10 @@
 namespace AttcksMergeTool.UI;
 
 /// <summary>
-/// Control declarations and layout construction for <see cref="MainForm"/>. Kept in
+/// Control declarations and layout construction for <see cref="MergeView"/>. Kept in
 /// its own partial file so the behaviour half stays readable; there is no designer.
 /// </summary>
-public sealed partial class MainForm
+public sealed partial class MergeView
 {
     // Top toolbar. The encoding switches used to live here; they are settings now, so they
     // sit in OptionsForm where they persist instead of resetting on every launch.
@@ -21,9 +21,6 @@ public sealed partial class MainForm
     private readonly Button _btnRefresh = new ThemeButton { Text = "Refresh Files", AutoSize = true, Margin = new Padding(0, 0, 0, 5) };
     private readonly Button _btnOpenInput = new ThemeButton { Text = "Open Input Folder", AutoSize = true };
     private readonly Button _btnOpenOutput = new ThemeButton { Text = "Open Export Folder", AutoSize = true };
-    private readonly Button _btnOptions = new ThemeButton { Text = "Options...", AutoSize = true };
-    private readonly Button _btnTools = new ThemeButton { Text = "Tools...", AutoSize = true };
-    private readonly Button _btnPlayer = new ThemeButton { Text = "Player...", AutoSize = true };
 
     /// <summary>
     /// Splits the log from the side panel. The side panel is the fixed half, so widening the
@@ -108,12 +105,6 @@ public sealed partial class MainForm
         ShowAlways = true
     };
 
-    /// <summary>
-    /// The size the window opens at when there is nothing saved to restore. Twice what it
-    /// used to be, so the log and the video list both start with room to read.
-    /// </summary>
-    private static readonly Size PreferredWindowSize = new(2000, 1300);
-
     /// <summary>24 hours, the practical ceiling for a trim timestamp.</summary>
     private const int MaxTrimSeconds = 86400;
 
@@ -153,9 +144,9 @@ public sealed partial class MainForm
         + _lstVideos.Columns[VoiceColumn].Width;
 
     private void BuildUi() {
-        Text = "Attcks Funscript & Video Merger";
-        Size = DefaultWindowSize();
-        StartPosition = FormStartPosition.CenterScreen;
+        // Room for the splitters' minimums until the page is given its real size.
+        Size = new Size(1600, 1000);
+        Dock = DockStyle.Fill;
         BackColor = Theme.Window;
         ForeColor = Theme.Text;
 
@@ -177,9 +168,6 @@ public sealed partial class MainForm
         _btnRefresh.Click += (_, _) => LoadInputFiles();
         _btnOpenInput.Click += (_, _) => OpenFolder(InputFolder, "Input folder");
         _btnOpenOutput.Click += (_, _) => OpenFolder(OutputFolder, "Export folder");
-        _btnOptions.Click += BtnOptions_Click;
-        _btnTools.Click += BtnTools_Click;
-        _btnPlayer.Click += BtnPlayer_Click;
 
         BuildVideoColumns();
         BuildVideoMenu();
@@ -202,7 +190,7 @@ public sealed partial class MainForm
         _logSplit.Panel1.BackColor = Theme.Window;
         _logSplit.Panel1.Padding = new Padding(8, 8, 8, 4);
         _logSplit.SplitterMoved += (_, _) => {
-            if (!_logSplit.Panel1Collapsed && !_applyingViewerHeight) _settings.ScriptViewerHeight = _logSplit.SplitterDistance;
+            if (!_logSplit.Panel1Collapsed && !_applyingViewerHeight) Settings.ScriptViewerHeight = _logSplit.SplitterDistance;
         };
 
         // The box has no inner margin of its own, so its text would touch the window's edge.
@@ -233,21 +221,7 @@ public sealed partial class MainForm
     private int SidePanelContentWidth() =>
         FixedColumnsWidth + MeasureCell("A short scene name") + SystemInformation.VerticalScrollBarWidth + 24;
 
-    /// <summary>
-    /// <see cref="PreferredWindowSize"/>, cut down to whatever the screen can actually show.
-    /// The doubled height is taller than a 1080p desktop, and a window that opens off the
-    /// bottom of the screen hides the controls along its edges.
-    /// </summary>
-    private static Size DefaultWindowSize() {
-        Rectangle workingArea = Screen.PrimaryScreen?.WorkingArea
-            ?? new Rectangle(Point.Empty, PreferredWindowSize);
-
-        return new Size(
-            Math.Min(PreferredWindowSize.Width, workingArea.Width),
-            Math.Min(PreferredWindowSize.Height, workingArea.Height));
-    }
-
-    /// <summary>The toolbar: the merge itself, then the folders it reads and writes, then the other windows.</summary>
+    /// <summary>The toolbar: the merge itself, then the folders it reads and writes.</summary>
     private BarPanel BuildTopPanel() {
         var panel = new BarPanel(DockStyle.Top);
 
@@ -255,8 +229,6 @@ public sealed partial class MainForm
         panel.Controls.AddRange([_txtOutputName, _btnStart, _btnMergeScript, _btnCancel, _btnViewMerged]);
         panel.AddSeparator();
         panel.Controls.AddRange([_btnOpenInput, _btnOpenOutput]);
-        panel.AddSeparator();
-        panel.Controls.AddRange([_btnPlayer, _btnTools, _btnOptions]);
 
         return panel;
     }
@@ -524,9 +496,9 @@ public sealed partial class MainForm
         _toolTip.SetToolTip(_btnCancel, "Stops the running job. The current ffmpeg step is killed and the intermediate files are cleared.");
         _toolTip.SetToolTip(_btnOpenInput, "Opens the folder that is scanned for source videos and funscripts in Explorer.");
         _toolTip.SetToolTip(_btnOpenOutput, "Opens the folder the merged video and funscript are written to in Explorer.");
-        _toolTip.SetToolTip(_btnOptions, "Folders, ffmpeg and ffprobe paths, encoding quality and everything else that is remembered between launches.");
-        _toolTip.SetToolTip(_btnTools, "Helpers for organising files, such as sorting a folder of videos by whether they have a multi-axis funscript.");
-        _toolTip.SetToolTip(_btnPlayer, "Plays videos from your folders with their funscripts, and drives a connected TCode device such as the SR6 in time with them.");
+
+
+
 
         _toolTip.SetToolTip(_lstVideos, "The merge order, top to bottom. Select a video here to reorder it or configure its trim settings; right-click it to preview or disable it. Drag the divider on the left to resize this panel.");
 

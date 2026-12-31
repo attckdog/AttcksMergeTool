@@ -137,22 +137,3 @@ public sealed class ScriptViewerPanel : Panel
         base.Dispose(disposing);
     }
 }
-
-/// <summary>The script viewer in a window of its own, for opening straight from the video list.</summary>
-public sealed class ScriptViewerForm : Form
-{
-    public ScriptViewerForm() {
-        Text = "Script Viewer";
-        Size = new Size(1500, 640);
-        MinimumSize = new Size(700, 300);
-        StartPosition = FormStartPosition.CenterParent;
-        BackColor = Theme.Window;
-        ForeColor = Theme.Text;
-        Padding = new Padding(10);
-        ShowInTaskbar = false;
-
-        Controls.Add(Viewer);
-    }
-
-    public ScriptViewerPanel Viewer { get; } = new();
-}

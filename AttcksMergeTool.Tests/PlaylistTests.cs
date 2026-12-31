@@ -74,17 +74,6 @@ public class PlaylistTests
     }
 
     [Fact]
-    public void An_active_playlist_that_no_longer_exists_falls_back_to_the_library() {
-        var settings = new PlayerSettings { Playlists = [new Playlist { Name = "Mix" }], ActivePlaylist = "Gone" };
-        settings.Normalize();
-        Assert.Equal(string.Empty, settings.ActivePlaylist);
-
-        settings.ActivePlaylist = "mix";
-        settings.Normalize();
-        Assert.Equal("Mix", settings.ActivePlaylist);
-    }
-
-    [Fact]
     public void Clone_copies_the_playlists_rather_than_sharing_them() {
         var settings = new PlayerSettings { Playlists = [new Playlist { Name = "Mix", Videos = [PathOf("A")] }] };
 
@@ -98,14 +87,16 @@ public class PlaylistTests
     public void Playlists_survive_a_round_trip_through_json() {
         var settings = new PlayerSettings {
             Playlists = [new Playlist { Name = "Mix", Videos = [PathOf("B"), PathOf("A")] }],
-            ActivePlaylist = "Mix",
+            Tags = [new Playlist { Name = "Slow", Videos = [PathOf("A")] }],
+            Category = new LibraryCategory(LibraryCategoryKind.Playlist, "Mix"),
             RepeatPlaylist = true
         };
 
         PlayerSettings read = JsonSerializer.Deserialize<PlayerSettings>(JsonSerializer.Serialize(settings))!;
 
         Assert.Equal([PathOf("B"), PathOf("A")], Assert.Single(read.Playlists).Videos);
-        Assert.Equal("Mix", read.ActivePlaylist);
+        Assert.Equal([PathOf("A")], read.FindTag("slow")!.Videos);
+        Assert.True(read.Category.Is(new LibraryCategory(LibraryCategoryKind.Playlist, "mix")));
         Assert.True(read.RepeatPlaylist);
     }
 
