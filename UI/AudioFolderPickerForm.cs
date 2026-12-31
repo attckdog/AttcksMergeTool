@@ -88,6 +88,7 @@ public sealed class AudioFolderPickerForm : Form
         Text = "Choose Voice Folders";
         Size = new Size(860, 760);
         MinimumSize = new Size(480, 400);
+        Icon = AppIcon.Window;
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
         ShowInTaskbar = false;

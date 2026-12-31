@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
 
   <!-- The test project lives in a subfolder of this one, and the SDK's default glob would
@@ -25,6 +26,13 @@
     <EmbeddedResource Include="LICENSE" LogicalName="AttcksMergeTool.LICENSE">
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </EmbeddedResource>
+  </ItemGroup>
+
+  <!-- The logo, for title bars and the About page. app.ico is drawn from logo.svg, with
+       logo-small.svg, which has fewer strokes, for the sizes up to 32 pixels. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\app.ico" LogicalName="AttcksMergeTool.app.ico" />
+    <EmbeddedResource Include="Assets\logo.png" LogicalName="AttcksMergeTool.logo.png" />
   </ItemGroup>
 
   <!-- The voice pack's terms ask for performer credits wherever the audio goes, so the list

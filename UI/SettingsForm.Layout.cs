@@ -151,6 +151,7 @@ public sealed partial class SettingsForm
         Rectangle screen = Screen.FromPoint(Cursor.Position).WorkingArea;
         Size = new Size(Math.Min(1460, screen.Width), Math.Min(860, screen.Height));
         MinimumSize = new Size(Math.Min(900, screen.Width), 500);
+        Icon = AppIcon.Window;
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
         ShowInTaskbar = false;
@@ -484,6 +485,12 @@ public sealed partial class SettingsForm
     /// scrolling text box nested inside a scrolling page.
     /// </summary>
     private void FillAboutPage(Panel page, TableLayoutPanel stack) {
+        AddStackRow(stack, new PictureBox {
+            Image = AppIcon.Logo,
+            SizeMode = PictureBoxSizeMode.Zoom,
+            Size = LogicalToDeviceUnits(new Size(96, 96)),
+            Margin = new Padding(0, 4, 0, 8)
+        });
         AddStackRow(stack, new Label {
             Text = "Attck's Funscript & Video Merger",
             UseMnemonic = false,

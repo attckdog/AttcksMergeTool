@@ -185,6 +185,7 @@ public sealed partial class PlayerView
         using var dialog = new Form {
             Text = "Player Keys",
             Size = new Size(640, 820),
+            Icon = AppIcon.Window,
             StartPosition = FormStartPosition.CenterParent,
             MinimizeBox = false,
             MaximizeBox = false,

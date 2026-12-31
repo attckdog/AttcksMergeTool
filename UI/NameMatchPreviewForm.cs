@@ -125,6 +125,7 @@ internal sealed class NameMatchPreviewForm : Form
         Text = "Compare Video and Script";
         Size = new Size(Math.Min(1500, screen.Width), Math.Min(1000, screen.Height));
         MinimumSize = new Size(800, 560);
+        Icon = AppIcon.Window;
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
         ShowInTaskbar = false;

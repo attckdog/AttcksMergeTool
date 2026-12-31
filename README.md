@@ -1,3 +1,5 @@
+<img src="Assets/logo.png" alt="" width="128">
+
 # Attck's Funscript & Video Merger
 
 A Windows desktop app that joins a folder of videos and their funscripts into one video and
