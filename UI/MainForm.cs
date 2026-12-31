@@ -31,17 +31,17 @@ public sealed class MainForm : Form
     private ToolsView? _toolsView;
 
     /// <summary>
-    /// The persisted settings, and the only mutable copy of them. Replaced wholesale when the
-    /// options dialog returns, so the views ask for them each time.
+    /// The persisted settings, and the only mutable copy of them. The settings window writes what
+    /// was changed in it here, once OK is pressed.
     /// </summary>
-    private AppSettings _settings;
+    private readonly AppSettings _settings;
 
     private readonly NavList _nav = new();
+    private readonly Tips _toolTip = new();
     private readonly Panel _rail = new() { Dock = DockStyle.Left, BackColor = Theme.SidePanel, Padding = new Padding(8) };
     private readonly Panel _host = new() { Dock = DockStyle.Fill, BackColor = Theme.Window };
     private readonly NowPlayingBar _nowPlaying = new();
-    private readonly Button _btnSettings = new ThemeButton { Text = "Settings \u25B4", Dock = DockStyle.Bottom };
-    private readonly ContextMenuStrip _settingsMenu = new() { ShowImageMargin = false };
+    private readonly Button _btnSettings = new ThemeButton { Text = "Settings", Dock = DockStyle.Bottom };
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 250 };
 
     /// <summary>Said in the player's place when its video engine would not start.</summary>
@@ -86,12 +86,16 @@ public sealed class MainForm : Form
             if (_nav.SelectedIndex >= 0) Navigate((AppView)_nav.SelectedIndex);
         };
 
-        Theme.StyleMenu(_settingsMenu);
-        AddSetting("Library and Device...", OpenPlayerSettings);
-        AddSetting("Merging and App...", OpenOptions);
         _btnSettings.Height = Font.Height + LogicalToDeviceUnits(14);
         _btnSettings.TabStop = false;
-        _btnSettings.Click += (_, _) => _settingsMenu.Show(_btnSettings, new Point(0, -_settingsMenu.PreferredSize.Height));
+        _toolTip.SetToolTip(_nav, point => _nav.RowAt(point) switch {
+            (int)AppView.Library => "Browse, search and organise your videos. (Ctrl+1)",
+            (int)AppView.Player => "Watch a video with its script, and drive your device. (Ctrl+2)",
+            (int)AppView.Tools => "Merge videos, tidy up many scripts at once, sort videos and view scripts. (Ctrl+3)",
+            _ => null
+        });
+        _toolTip.SetToolTip(_btnSettings, "Folders, device, merging and everything else, with help and about.");
+        _btnSettings.Click += (_, _) => OpenSettings(_settingsPage);
 
         _rail.Width = Math.Max(_nav.FittedWidth, _btnSettings.PreferredSize.Width) + LogicalToDeviceUnits(20);
         _rail.Controls.Add(_nav);
@@ -112,12 +116,6 @@ public sealed class MainForm : Form
 
     private const string AppTitle = "Attcks Funscript & Video Merger";
 
-    private void AddSetting(string text, Action open) {
-        var item = new ToolStripMenuItem(text);
-        item.Click += (_, _) => open();
-        _settingsMenu.Items.Add(item);
-    }
-
     private void WireLibrary() {
         _libraryView.PlayRequested += request => {
             Navigate(AppView.Player);
@@ -128,7 +126,7 @@ public sealed class MainForm : Form
             Tools.Show(ToolPage.Merge);
             Tools.Merge.OpenProject(project);
         };
-        _libraryView.FoldersRequested += OpenPlayerSettings;
+        _libraryView.FoldersRequested += () => OpenSettings(SettingsPage.Library);
         _libraryView.Deleting += items => _playerView?.Release(items);
         _libraryView.ScriptsWritten += videos => _playerView?.ScriptsWritten(videos);
     }
@@ -180,7 +178,7 @@ public sealed class MainForm : Form
         }
 
         _playerView.FullscreenChanged += SetFullscreen;
-        _playerView.SettingsRequested += OpenPlayerSettings;
+        _playerView.SettingsRequested += () => OpenSettings(SettingsPage.Device);
         _playerView.SearchRequested += () => {
             Navigate(AppView.Library);
             _libraryView.FocusSearch();
@@ -194,7 +192,7 @@ public sealed class MainForm : Form
         get {
             if (_toolsView is not null) return _toolsView;
 
-            _toolsView = new ToolsView(() => _settings, SaveSettings) { Visible = false };
+            _toolsView = new ToolsView(() => _settings, SaveSettings, _library.SettingsEdited) { Visible = false };
             _toolsView.Merge.BusyChanged += () => {
                 if (!_closePending || _toolsView.Merge.Busy) return;
 
@@ -286,52 +284,40 @@ public sealed class MainForm : Form
 
     // --- Settings ---
 
-    private void OpenPlayerSettings() {
-        PlayerSettings before = _settings.Player;
+    /// <summary>The page the settings were last closed on, to open there again.</summary>
+    private SettingsPage _settingsPage;
 
-        using var dialog = new PlayerSettingsForm(before, _settings.VideoExtensions, () => _playerView?.Device);
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+    /// <summary>
+    /// Opens the settings and takes up what was changed. Saving here rather than on exit is what
+    /// makes them survive a crash mid-job.
+    /// </summary>
+    private void OpenSettings(SettingsPage page) {
+        // Editing paths mid-job would leave the job on the old ones, and the log reporting folders
+        // it is not using. The library and device can be changed all the same.
+        bool toolsIdle = _toolsView is not { } open || !(open.Merge.Busy || open.FilesBusy);
 
-        PlayerSettings after = dialog.Result;
+        // What is typed in the tools but not saved yet, or the dialog would bring back the old.
+        if (toolsIdle) _toolsView?.CommitSettings();
 
-        // Bulk Operations can link scripts while the dialog is open.
-        after.Alternates = before.Alternates;
+        using var dialog = new SettingsForm(_settings, page, toolsIdle, () => _playerView?.Device, _libraryView.Remaker, _libraryView.PreviewRemaker);
+        DialogResult answer = dialog.ShowDialog(this);
+        _settingsPage = dialog.Page;
+        if (answer != DialogResult.OK) return;
 
-        bool foldersChanged = !before.VideoFolders.SequenceEqual(after.VideoFolders)
-                              || !before.ScriptFolders.SequenceEqual(after.ScriptFolders)
-                              || before.IncludeSubfolders != after.IncludeSubfolders;
-
-        _settings.Player = after;
+        AppSettings previous = _settings.Clone();
+        dialog.ApplyTo(_settings);
         SaveSettings();
 
         _playerView?.SettingsReplaced();
-        if (foldersChanged) _ = _library.ScanAsync(full: false);
-    }
+        if (toolsIdle) _toolsView?.Merge.SettingsReplaced(previous);
 
-    /// <summary>
-    /// Opens the options dialog and adopts what it returns. Saving here rather than on exit is what
-    /// makes the settings survive a crash mid-job.
-    /// </summary>
-    private void OpenOptions() {
-        // Editing paths mid-job would leave the job on the old ones, and the log reporting folders
-        // it is not using.
-        if (_toolsView is { } open && (open.Merge.Busy || open.FilesBusy)) {
-            MessageBox.Show(this, "A tool is still working. Change these settings when it has finished.", "Settings", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
-        }
+        PlayerSettings before = previous.Player, after = _settings.Player;
+        bool foldersChanged = !before.VideoFolders.SequenceEqual(after.VideoFolders)
+                              || !before.ScriptFolders.SequenceEqual(after.ScriptFolders)
+                              || before.IncludeSubfolders != after.IncludeSubfolders;
+        bool kindsChanged = after.VideoFolders.Count > 0 && !previous.VideoExtensions.SequenceEqual(_settings.VideoExtensions);
 
-        // What is typed in the tools but not saved yet, or the dialog would bring back the old.
-        _toolsView?.CommitSettings();
-
-        using var dialog = new OptionsForm(_settings);
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
-
-        AppSettings previous = _settings;
-        _settings = dialog.Result;
-        SaveSettings();
-
-        _toolsView?.Merge.SettingsReplaced(previous);
-        if (!previous.VideoExtensions.SequenceEqual(_settings.VideoExtensions) && _settings.Player.VideoFolders.Count > 0) _ = _library.ScanAsync(full: false);
+        if (foldersChanged || kindsChanged) _ = _library.ScanAsync(full: false);
     }
 
     /// <summary>
@@ -424,8 +410,8 @@ public sealed class MainForm : Form
 
     protected override void Dispose(bool disposing) {
         if (disposing) {
+            _toolTip.Dispose();
             _timer.Dispose();
-            _settingsMenu.Dispose();
             _library.Dispose();
         }
 

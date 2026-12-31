@@ -32,7 +32,7 @@ public sealed partial class MergeView : UserControl
     private readonly Action<SceneScripts> _viewScript;
     private readonly Func<bool> _filesBusy;
 
-    /// <summary>Asked for each time, because the options dialog replaces them wholesale.</summary>
+    /// <summary>The live settings, which the settings window can change.</summary>
     private AppSettings Settings => _settings();
 
     /// <summary>
@@ -978,7 +978,7 @@ public sealed partial class MergeView : UserControl
         if (_laidOut && _split.Panel2.Width > 0) Settings.SidePanelWidth = _split.Panel2.Width;
     }
 
-    /// <summary>Takes up settings changed in the options dialog.</summary>
+    /// <summary>Takes up settings changed in the settings window.</summary>
     /// <param name="previous">The settings as they were before.</param>
     public void SettingsReplaced(AppSettings previous) {
         // An open playlist keeps its own output name; the options hold the input folder's.

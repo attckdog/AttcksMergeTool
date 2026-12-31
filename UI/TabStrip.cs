@@ -48,7 +48,8 @@ internal sealed class TabStrip : Control
         }
     }
 
-    private int TabAt(Point point) => TabBounds().ToList().FindIndex(tab => tab.Contains(point));
+    /// <summary>The tab at a point, or -1 when there is none.</summary>
+    public int TabAt(Point point) => TabBounds().ToList().FindIndex(tab => tab.Contains(point));
 
     protected override void OnFontChanged(EventArgs e) {
         base.OnFontChanged(e);

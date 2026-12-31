@@ -162,6 +162,12 @@ public sealed class VideoLibrary : IDisposable
         Changed?.Invoke();
     }
 
+    /// <summary>Takes up favorites, flags, playlists and tags another part of the app changed in the settings.</summary>
+    public void SettingsEdited() {
+        LoadFlags();
+        Edited();
+    }
+
     public void SetFavorite(IEnumerable<PlayerItem> items, bool on) => SetFlag(_favorites, items, on);
 
     public void SetFlagged(IEnumerable<PlayerItem> items, bool on) => SetFlag(_deleteFlags, items, on);

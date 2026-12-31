@@ -58,7 +58,7 @@ internal sealed class NameMatchPreviewForm : Form
     private readonly CheckBox _chkUse = new() { AutoSize = true, Margin = new Padding(12, 2, 12, 2) };
     private readonly Label _lblPosition = new() { AutoSize = true, ForeColor = Theme.MutedText, Margin = new Padding(12, 2, 12, 2) };
 
-    private readonly ToolTip _toolTip = new() { AutoPopDelay = 15000, InitialDelay = 400 };
+    private readonly Tips _toolTip = new();
     private readonly System.Windows.Forms.Timer _uiTimer = new() { Interval = 50 };
 
     private Media? _media;
@@ -161,6 +161,11 @@ internal sealed class NameMatchPreviewForm : Form
         _uiTimer.Tick += (_, _) => UpdateTransport();
 
         _toolTip.SetToolTip(_btnPlay, "Play or pause. (Space)");
+        _toolTip.SetToolTip(_btnPrevious, "Shows the match before this one in the list.");
+        _toolTip.SetToolTip(_btnNext, "Shows the next match in the list.");
+        _toolTip.SetToolTip(_chkUse, "The same as the tick in the list. Nothing changes until you click the last button there.");
+        _toolTip.SetToolTip(_cboFile, "This video is in more than one place. Pick which file to play.");
+        _toolTip.SetToolTip(_volume, "Volume.");
         _toolTip.SetToolTip(_seek, "Left and Right move 5 seconds. Click the script to jump to that moment.");
     }
 

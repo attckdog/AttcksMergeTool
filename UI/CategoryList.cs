@@ -113,6 +113,24 @@ internal sealed class CategoryList : ListBox
         }
     }
 
+    /// <summary>What to say about the row at a point, or null for nothing.</summary>
+    public string? TipAt(Point point) {
+        int row = IndexFromPoint(point);
+        if (row < 0 || row >= _rows.Count || !GetItemRectangle(row).Contains(point)) return null;
+
+        return _rows[row] switch {
+            Heading { CanAdd: LibraryCategoryKind.Playlist } => "Lists of videos that play in the order you choose. Click + to make one.",
+            Heading { CanAdd: LibraryCategoryKind.Tag } => "Your own labels for videos. Click + to make one.",
+            Heading { Text: "Authors" } => "From the name in brackets a file starts with, or the creator its script records. Only those with two or more videos are listed.",
+            Entry { Category.Kind: LibraryCategoryKind.Favorites } => "Videos you marked with a star. (L marks the selected ones)",
+            Entry { Category.Kind: LibraryCategoryKind.RecentlyAdded } => $"Added in the last {LibraryCategory.RecentDays} days, newest first.",
+            Entry { Category.Kind: LibraryCategoryKind.FlaggedForDelete } => "Marked to be deleted. Nothing is deleted until you click Delete Flagged.",
+            Entry { Category: { Kind: LibraryCategoryKind.Playlist or LibraryCategoryKind.Tag } category } => $"{category.Title}\nRight-click to rename or delete it.",
+            Entry { Category: { Kind: LibraryCategoryKind.Author } category } => category.Title,
+            _ => null
+        };
+    }
+
     protected override void OnResize(EventArgs e) {
         base.OnResize(e);
         Invalidate();

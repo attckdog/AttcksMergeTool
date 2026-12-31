@@ -3,21 +3,37 @@ using AttcksMergeTool.Services;
 
 namespace AttcksMergeTool.UI;
 
+/// <summary>The pages of <see cref="SettingsForm"/>, in the order they are listed.</summary>
+public enum SettingsPage
+{
+    Library,
+    Device,
+    Axes,
+    Motion,
+    Merge,
+    Encoding,
+    Paths,
+    AudioSorting,
+    Application,
+    Help,
+    About
+}
+
 /// <summary>
-/// Control declarations and layout construction for <see cref="OptionsForm"/>. Split from
+/// Control declarations and layout construction for <see cref="SettingsForm"/>. Split from
 /// the behaviour half the same way <see cref="MainForm"/> is, and for the same reason.
 /// </summary>
-public sealed partial class OptionsForm
+public sealed partial class SettingsForm
 {
     /// <summary>Width of the caption column, sized for the longest label on any page.</summary>
-    private const int CaptionWidth = 215;
+    internal const int CaptionWidth = 215;
 
     /// <summary>
     /// Width of the input column. Fixed rather than proportional: the grid auto-sizes to fit
     /// its rows, and a percentage column inside an auto-sizing table collapses to whatever its
     /// widest control asked for, which is not the same number on every page.
     /// </summary>
-    private const int InputWidth = 340;
+    private const int InputWidth = 560;
 
     private const string RepositoryUrl = "https://github.com/attckdog/AttcksMergeTool";
     private const string LicenseUrl = "https://www.gnu.org/licenses/gpl-3.0.html";
@@ -30,7 +46,10 @@ public sealed partial class OptionsForm
     /// <summary>Holds every page; exactly one is visible at a time.</summary>
     private readonly Panel _pageHost = new() { Dock = DockStyle.Fill, Padding = new Padding(15, 5, 5, 5) };
 
-    private readonly List<Panel> _pages = [];
+    /// <param name="Reset">Puts the page's settings back to their defaults, or null when it has none or cannot be changed now.</param>
+    private sealed record PageEntry(string Caption, Panel Panel, Action? Reset);
+
+    private readonly List<PageEntry> _pages = [];
 
     // --- Paths and tools ---
 
@@ -122,24 +141,18 @@ public sealed partial class OptionsForm
 
     private readonly Button _btnOk = NewButton("OK", Theme.PrimaryAction);
     private readonly Button _btnCancel = NewButton("Cancel", Theme.SecondaryAction);
-    private readonly Button _btnDefaults = NewButton("Restore Defaults", Theme.SecondaryAction);
+    private readonly Button _btnDefaults = NewButton("Restore Page Defaults", Theme.SecondaryAction);
 
-    private readonly ToolTip _toolTip = new() {
-        AutoPopDelay = 15000,
-        InitialDelay = 400,
-        ReshowDelay = 400,
-        ShowAlways = true
-    };
+    private readonly Tips _toolTip = new();
 
     private void BuildUi() {
-        Text = "Options";
-        // Wide enough for the Paths page - caption plus input plus a Browse and a Test button -
-        // so that page never needs to scroll sideways to reach its buttons.
-        Size = new Size(1000, 640);
-        MinimumSize = new Size(900, 500);
+        Text = "Settings";
+        // Wide enough for a row of the Axes page, so that it never needs to scroll sideways.
+        Rectangle screen = Screen.FromPoint(Cursor.Position).WorkingArea;
+        Size = new Size(Math.Min(1460, screen.Width), Math.Min(860, screen.Height));
+        MinimumSize = new Size(Math.Min(900, screen.Width), 500);
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
-        MaximizeBox = false;
         ShowInTaskbar = false;
         BackColor = Theme.Window;
         ForeColor = Theme.Text;
@@ -152,12 +165,17 @@ public sealed partial class OptionsForm
         AcceptButton = _btnOk;
         CancelButton = _btnCancel;
 
-        AddPage("Paths & Tools", BuildPathsPage());
-        AddPage("Encoding", BuildEncodingPage());
-        AddPage("Merge", BuildMergePage());
-        AddPage("Application", BuildApplicationPage());
-        AddPage("Audio Sorting", BuildAudioSortingPage());
-        AddPage("Credits & License", BuildCreditsPage());
+        var defaults = new AppSettings();
+
+        // In the order of SettingsPage.
+        foreach ((string caption, Panel page, Action reset) in _player.Pages) AddPage(caption, page, reset);
+        AddMergingPage("Merge", BuildMergePage(), () => LoadMerge(defaults));
+        AddMergingPage("Encoding", BuildEncodingPage(), () => LoadEncoding(defaults));
+        AddMergingPage("Paths & Tools", BuildPathsPage(), () => LoadPaths(defaults));
+        AddMergingPage("Audio Sorting", BuildAudioSortingPage(), null);
+        AddMergingPage("Application", BuildApplicationPage(), () => LoadApplication(defaults));
+        AddTextPage("Help", FillHelpPage);
+        AddTextPage("About", FillAboutPage);
 
         ConfigureToolTips();
 
@@ -165,8 +183,6 @@ public sealed partial class OptionsForm
         Controls.Add(_pageHost);
         Controls.Add(BuildButtonBar());
         Controls.Add(BuildCategoryRail());
-
-        _categories.SelectedIndex = 0;
     }
 
     private Panel BuildCategoryRail() {
@@ -193,12 +209,57 @@ public sealed partial class OptionsForm
         return bar;
     }
 
-    /// <summary>Registers one page and its rail entry. Only the first stays visible.</summary>
-    private void AddPage(string caption, Panel page) {
-        page.Dock = DockStyle.Fill;
-        page.Visible = _pages.Count == 0;
+    /// <summary>Registers a page a running tool works from, which is only shown while one runs.</summary>
+    private void AddMergingPage(string caption, Panel page, Action? reset) {
+        if (!_mergingEditable) {
+            foreach (Control control in page.Controls) control.Enabled = false;
+            page.Controls.Add(new Label {
+                Text = "A tool is still working. These can be changed when it has finished.",
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                ForeColor = Theme.ForLogLevel(LogLevel.Warning),
+                Padding = new Padding(0, 4, 0, 12)
+            });
+        }
 
-        _pages.Add(page);
+        AddPage(caption, page, _mergingEditable ? reset : null);
+    }
+
+    /// <summary>
+    /// Registers a page of text, which is made only when it is first shown: with some hundred
+    /// labels each, these would hold up the opening of the window.
+    /// </summary>
+    private void AddTextPage(string caption, Action<Panel, TableLayoutPanel> fill) {
+        Panel page = NewPage();
+
+        page.VisibleChanged += (_, _) => {
+            if (!page.Visible || page.Controls.Count > 0) return;
+
+            // Laid out once at the end, not for every line.
+            TableLayoutPanel stack = NewStack();
+            stack.SuspendLayout();
+            fill(page, stack);
+
+            // Measured here once; the table would measure each line again and again as it settles.
+            foreach (Label line in stack.Controls.OfType<Label>()) {
+                Size size = line.GetPreferredSize(line.MaximumSize);
+                line.AutoSize = false;
+                line.Size = size;
+            }
+
+            stack.ResumeLayout(false);
+            page.Controls.Add(stack);
+        };
+
+        AddPage(caption, page, null);
+    }
+
+    /// <summary>Registers one page and its rail entry.</summary>
+    private void AddPage(string caption, Panel page, Action? reset) {
+        page.Dock = DockStyle.Fill;
+        page.Visible = false;
+
+        _pages.Add(new PageEntry(caption, page, reset));
         _pageHost.Controls.Add(page);
         _categories.Items.Add(caption);
     }
@@ -348,13 +409,7 @@ public sealed partial class OptionsForm
         return page;
     }
 
-    /// <summary>
-    /// A single column rather than the caption/input grid, since nothing here is a setting.
-    /// The license is laid out at its full height so the page has one scrollbar, not a
-    /// scrolling text box nested inside a scrolling page.
-    /// </summary>
-    private Panel BuildCreditsPage() {
-        Panel page = NewPage();
+    private static TableLayoutPanel NewStack() {
         var stack = new TableLayoutPanel {
             Dock = DockStyle.Top,
             AutoSize = true,
@@ -365,6 +420,70 @@ public sealed partial class OptionsForm
 
         stack.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
 
+        return stack;
+    }
+
+    private void FillHelpPage(Panel page, TableLayoutPanel stack) {
+        // Links to each topic, as the page is long.
+        var index = new FlowLayoutPanel {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MaximumSize = new Size(CaptionWidth + InputWidth, 0),
+            Margin = new Padding(0, 0, 0, 4)
+        };
+        AddStackRow(stack, index);
+
+        void AddTopic(string title) {
+            Label heading = NewHeading(title);
+            LinkLabel link = NewLinkLabel(title);
+            link.Margin = new Padding(0, 4, 18, 2);
+            link.LinkClicked += (_, _) => page.AutoScrollPosition = new Point(0, heading.Top);
+            index.Controls.Add(link);
+            AddStackRow(stack, heading);
+        }
+
+        foreach ((string title, string[] lines) in HelpTopics.All) {
+            AddTopic(title);
+
+            foreach (string line in lines) {
+                bool bullet = line.StartsWith("- ", StringComparison.Ordinal);
+                Label text = NewMutedLabel(bullet ? line[2..] : line);
+
+                if (!bullet) {
+                    AddStackRow(stack, text);
+                    continue;
+                }
+
+                // The bullet is drawn in the space left for it, so that a second line starts under the first.
+                text.Padding = new Padding(20, 0, 0, 0);
+                text.Paint += (_, e) => TextRenderer.DrawText(e.Graphics, "\u2022", text.Font, Point.Empty, text.ForeColor);
+                AddStackRow(stack, text);
+            }
+        }
+
+        AddTopic("Keys");
+        AddStackRow(stack, NewMutedLabel("These work in the player."));
+        AddStackRow(stack, new Label {
+            Text = PlayerHotkeys.Help(),
+            UseMnemonic = false,
+            AutoSize = true,
+            MaximumSize = new Size(CaptionWidth + InputWidth, 0),
+            Font = Theme.LogFont,
+            ForeColor = Theme.MutedText,
+            Margin = new Padding(0, 4, 0, 4)
+        });
+
+        AddTopic("More help");
+        AddStackRow(stack, NewLink("Read the full guide", RepositoryUrl + "#readme"));
+        AddStackRow(stack, NewLink("Report a problem or ask for something", RepositoryUrl + "/issues"));
+    }
+
+    /// <summary>
+    /// A single column rather than the caption/input grid, since nothing here is a setting.
+    /// The license is laid out at its full height so the page has one scrollbar, not a
+    /// scrolling text box nested inside a scrolling page.
+    /// </summary>
+    private void FillAboutPage(Panel page, TableLayoutPanel stack) {
         AddStackRow(stack, new Label {
             Text = "Attck's Funscript & Video Merger",
             UseMnemonic = false,
@@ -373,13 +492,25 @@ public sealed partial class OptionsForm
             Margin = new Padding(0, 4, 0, 0)
         });
         AddStackRow(stack, NewMutedLabel($"Version {DisplayVersion()}"));
+        AddStackRow(stack, NewMutedLabel("Plays videos with their funscripts, drives a TCode device such as the SR6 in time with them, "
+            + "and joins videos and scripts into one."));
         AddStackRow(stack, NewLink("Created by attckdog", RepositoryUrl));
+        AddStackRow(stack, NewLink("See what is new, and get the latest version", RepositoryUrl + "/releases"));
+        AddStackRow(stack, NewLink("Report a problem", RepositoryUrl + "/issues"));
+
+        AddStackRow(stack, NewHeading("Your Files"));
+        AddStackRow(stack, NewMutedLabel("What the app keeps. Everything stays on this computer."));
+        AddStackRow(stack, NewLink("Settings, playlists and tags, and crash.log", Path.GetDirectoryName(SettingsStore.Default.FilePath)!));
+        AddStackRow(stack, NewLink("History of Bulk Operations", OperationHistory.DefaultRoot));
+        AddStackRow(stack, NewLink("Library pictures and previews", ThumbnailStore.DefaultFolder));
 
         AddStackRow(stack, NewHeading("Credits"));
         AddCredit(stack, "FFmpeg", "https://ffmpeg.org/",
             "ffmpeg and ffprobe do all of the encoding, joining and measuring. Not bundled: they "
             + "are installed separately and licensed by the FFmpeg developers under the LGPL "
             + "or GPL, depending on the build.");
+        AddCredit(stack, "VLC", "https://www.videolan.org/",
+            "libVLC and LibVLCSharp play the videos in the player. By VideoLAN, under the LGPL 2.1 or later.");
         AddCredit(stack, ".NET and Windows Forms", "https://dotnet.microsoft.com/",
             "The runtime and UI framework, by Microsoft and the .NET Foundation, under the MIT License.");
 
@@ -425,10 +556,6 @@ public sealed partial class OptionsForm
             BorderStyle = BorderStyle.FixedSingle,
             Margin = new Padding(0, 8, 0, 4)
         });
-
-        page.Controls.Add(stack);
-
-        return page;
     }
 
     private void AddCredit(TableLayoutPanel stack, string name, string url, string description) {
@@ -471,6 +598,7 @@ public sealed partial class OptionsForm
 
     private static Label NewMutedLabel(string text) => new() {
         Text = text,
+        UseMnemonic = false,
         AutoSize = true,
         // As wide as a settings page's caption and input, so the text wraps to the same measure.
         MaximumSize = new Size(CaptionWidth + InputWidth, 0),
@@ -478,22 +606,25 @@ public sealed partial class OptionsForm
         Margin = new Padding(0, 2, 0, 4)
     };
 
+    /// <param name="url">A web page, or a folder.</param>
     private LinkLabel NewLink(string text, string url) {
-        var link = new LinkLabel {
-            Text = text,
-            AutoSize = true,
-            LinkColor = Theme.Link,
-            VisitedLinkColor = Theme.Link,
-            ActiveLinkColor = Theme.Text,
-            LinkBehavior = LinkBehavior.HoverUnderline,
-            Margin = new Padding(0, 6, 0, 0)
-        };
-
+        LinkLabel link = NewLinkLabel(text);
         link.LinkClicked += (_, _) => OpenLink(url);
         _toolTip.SetToolTip(link, url);
 
         return link;
     }
+
+    private static LinkLabel NewLinkLabel(string text) => new() {
+        Text = text,
+        UseMnemonic = false,
+        AutoSize = true,
+        LinkColor = Theme.Link,
+        VisitedLinkColor = Theme.Link,
+        ActiveLinkColor = Theme.Text,
+        LinkBehavior = LinkBehavior.HoverUnderline,
+        Margin = new Padding(0, 6, 0, 0)
+    };
 
     // --- Row and control construction ---
 
@@ -596,6 +727,7 @@ public sealed partial class OptionsForm
     private Button TestToolButton(TextBox target) {
         Button button = NewSmallButton("Test");
         button.Click += async (_, _) => await TestToolAsync(target);
+        _toolTip.SetToolTip(button, "Runs it once, to check that it is found and works.");
 
         return button;
     }
@@ -696,9 +828,13 @@ public sealed partial class OptionsForm
 
         _toolTip.SetToolTip(_txtSortSource, "The voice pack folder to sort, for example Audio\\OpenNSFW VA. Laid out as Female or Male, then one folder per performer.");
         _toolTip.SetToolTip(_txtSortDestination, "Where the sorted folders are built. Keep it inside the audio library folder so the clips can be picked.");
+        _toolTip.SetToolTip(_txtSortSummary, "How many clips go in each folder, and why any are skipped.");
         _toolTip.SetToolTip(_btnSortPreview, "Shows where every clip would go, without writing anything.");
         _toolTip.SetToolTip(_btnSortRun, "Builds the sorted folders and writes _manifest.csv beside them, listing where each clip went and why any were skipped.");
 
-        _toolTip.SetToolTip(_btnDefaults, "Resets every option on every page back to its default. Nothing is saved until OK.");
+        _toolTip.SetToolTip(_btnDefaults, "Puts the settings on this page back to their defaults. Nothing is saved until OK.");
+
+        _player.AddToolTips(_toolTip);
+        _toolTip.CoverCaptions(_pageHost);
     }
 }

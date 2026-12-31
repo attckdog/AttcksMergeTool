@@ -38,12 +38,7 @@ public sealed class ToolsView : UserControl
     private readonly List<Panel> _pages = [];
     private readonly ScriptViewerPanel _scriptViewer = new();
 
-    private readonly ToolTip _toolTip = new() {
-        AutoPopDelay = 15000,
-        InitialDelay = 400,
-        ReshowDelay = 400,
-        ShowAlways = true
-    };
+    private readonly Tips _toolTip = new();
 
     // --- Sort videos by script ---
 
@@ -99,10 +94,11 @@ public sealed class ToolsView : UserControl
 
     /// <param name="settings">The live settings.</param>
     /// <param name="saveSettings">Writes the settings to disk.</param>
-    public ToolsView(Func<AppSettings> settings, Action saveSettings) {
+    /// <param name="libraryEdited">Saves changes a tool made to the favorites, playlists and tags, and has the library take them up.</param>
+    public ToolsView(Func<AppSettings> settings, Action saveSettings, Action libraryEdited) {
         _getSettings = settings;
         _saveSettings = saveSettings;
-        _nameFix = new ScriptNameFixPanel(settings, ShowScript);
+        _nameFix = new ScriptNameFixPanel(settings, ShowScript, libraryEdited);
         Merge = new MergeView(settings, saveSettings, ShowScript, () => FilesBusy);
 
         BuildUi();
@@ -341,6 +337,16 @@ public sealed class ToolsView : UserControl
     };
 
     private void ConfigureToolTips() {
+        _toolTip.SetToolTip(_tabs, point => _tabs.TabAt(point) switch {
+            (int)ToolPage.Merge => "Joins several videos and their funscripts into one of each.",
+            (int)ToolPage.BulkOperations => "Fixes script names, merges axis files, finds alternate scripts and removes duplicate videos, many at a time.",
+            (int)ToolPage.SortVideos => "Moves videos into folders by whether they have a multi-axis script, a single-axis script or none.",
+            (int)ToolPage.ScriptViewer => "Shows every axis of a funscript, with its speeds.",
+            _ => null
+        });
+        _toolTip.SetToolTip(_btnAddScriptFolder, "Adds a folder to search for funscripts.");
+        _toolTip.SetToolTip(_btnRemoveScriptFolder, "Takes the selected folder off the list. The folder itself is not touched.");
+        _toolTip.SetToolTip(_txtSummary, "Where each video would go, or went.");
         _toolTip.SetToolTip(_txtVideoFolder, "The folder of videos to sort. The sorted folders are made inside it.");
         _toolTip.SetToolTip(_chkVideoSubfolders, "Walks every folder under the video folder, the sorted ones included, so a video whose multi-axis script has turned up since the last sort moves across.");
         _toolTip.SetToolTip(_lstScriptFolders, "Folders searched for funscripts, as well as the videos' own folders. Select one and press Delete to remove it.");
@@ -351,6 +357,7 @@ public sealed class ToolsView : UserControl
         _toolTip.SetToolTip(_chkMoveScripts, "Keeps each video paired with the scripts in its own folder. A video is left in place rather than split from its scripts when either name is already taken.");
         _toolTip.SetToolTip(_btnPreview, "Shows where every video would go, without moving anything.");
         _toolTip.SetToolTip(_btnSort, $"Moves the videos and writes {VideoScriptSorter.ManifestFileName} in the video folder, listing every move so it can be undone.");
+        _toolTip.CoverCaptions(this);
     }
 
     // --- Settings to controls and back ---

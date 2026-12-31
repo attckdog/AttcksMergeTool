@@ -48,7 +48,7 @@ the last.
 
   If the app says it can't find ffmpeg afterwards, restart your PC so the new `PATH`
   takes effect, or point the app straight at `ffmpeg.exe` and `ffprobe.exe` in
-  **Settings > Merging and App...**.
+  **Settings > Paths & Tools**.
 - An NVIDIA GPU is optional but strongly recommended. It makes encoding much faster.
 
 ## Installation
@@ -67,6 +67,8 @@ Everything is in one window. The list on the left switches between **Library**, 
 **Tools** (or press **Ctrl + 1**, **2** and **3**), and **Settings** is below it. A video plays on,
 and a merge runs on, while you look at something else. When you leave the player with a video
 loaded, a bar along the bottom keeps its controls at hand.
+
+Point at almost any button or setting to see what it does. **Settings > Help** has a short guide.
 
 ## Merging videos
 
@@ -148,7 +150,7 @@ The pack is organized by performer, and every performer names their folders diff
 pick clips by type instead, for example "high-intensity female moans" across every performer,
 sort it:
 
-1. Open **Settings > Merging and App... > Audio Sorting**. The pack and destination are filled in for you:
+1. Open **Settings > Audio Sorting**. The pack and destination are filled in for you:
    `Audio\OpenNSFW VA` and `Audio\Sorted`.
 2. Click **Preview** to see how many clips go in each folder. Nothing is written.
 3. Click **Sort Pack** and confirm.
@@ -218,7 +220,7 @@ it is.
 Clip lengths are measured the first time a clip is picked and saved in `audio-index.json`
 next to the app, so later runs don't measure them again. The library is scanned on launch.
 After adding packs, use **Rescan** in the folder picker. The library folder can be changed
-under **Settings > Merging and App... > Paths & Tools**.
+under **Settings > Paths & Tools**.
 
 Per-video audio choices, like trims, last until the app is closed.
 
@@ -280,6 +282,7 @@ Works on many scripts at once, from one set of folders:
 - **Find Matches** renames scripts to match their videos.
 - **Find Alternates** adds other scripts to a video that already has one.
 - **Find Axis Files** merges separate axis files into the main script.
+- **Find Duplicate Videos** takes extra copies of the same video out of the library.
 
 Each one lists what it found first. Nothing is changed until you tick rows and click the button
 at the end of the row, which is named for the job.
@@ -342,6 +345,29 @@ listed too. Check a match with **Compare...**, tick the ones you want and click 
 You can then pick between them in the player; see [Alternate scripts](#alternate-scripts). No file is
 renamed, moved or copied, and a script of the same size as one the video has is taken for a copy
 and left out.
+
+#### Removing duplicate videos
+
+**Find Duplicate Videos** lists videos that are exactly the same file, whatever they are called and
+whichever folder they are in. Videos that only look alike, such as another size or one with
+subtitles, aren't listed. Each row is a copy to remove, with the one to keep beside it. Point at a
+row to see both paths and what happens to the scripts.
+
+- **Which is kept:** the one with the most script axes, then the one in most playlists and tags. To
+  keep the other one instead, select the row and click **Keep the Other**.
+- **Scripts:** if the copy has a different script, that script stays where it is and becomes an
+  alternate of the kept video. If it's the same script, it goes with the copy.
+- **Playlists, tags and favorites** switch to the kept video. A delete flag on the copy doesn't.
+- Tick the copies to remove, or right-click and pick **Check All**, then click **Remove Checked**.
+  Each copy is compared with the kept one byte for byte first, so many large videos take a while.
+  You can cancel at any time; those already done stay done.
+
+Nothing is deleted. Copies are moved to a `Removed Duplicates` folder on the same drive, just
+outside your library folder, and can be put back from **History...**. **To free the space, delete
+that folder yourself.** After that they can't be put back.
+
+Only the folders listed at the top are searched. The line above the list says so if your library
+has others.
 
 #### Merging axis files into the main script
 
@@ -419,10 +445,18 @@ first and the rest follow in the background, except while a video plays. A large
 while the first time. They are kept in `%LOCALAPPDATA%\AttcksMergeTool\Thumbnails`; you can delete
 that folder, and they are made again.
 
+If some are missing or wrong, click **Force Generate Thumbnails** in **Settings > Library**. It takes the
+picture of every video again in the background, waiting while a video plays, and each old one stays
+until its replacement is ready. Click **Stop** there to end it early.
+
 For pictures that move, tick **Play a short preview when you point at a video's picture** in
-**Settings > Library and Device...**. It shows five moments from along the video. Each preview is an
+**Settings > Library**. It shows five moments from along the video. Each preview is an
 animated GIF, made the first time you point at that video, which takes a second or so, and kept in
 the `Previews` folder inside `Thumbnails`. They take up to about 1 MB each.
+
+**Force Generate Previews**, on the same page, makes them for the whole library ahead of time, and again
+for videos that have one. That takes longer than the thumbnails, and about half a gigabyte for every 1,000 videos.
+Missing ones are made first, so you can stop it and carry on another day.
 
 ## Player
 
@@ -437,7 +471,7 @@ with it.
    next starts. Looking around the library doesn't change it until you play something else.
 4. To use a device, choose its **COM port** in **Settings...**, then click **Connect Device**.
    Positions are sent as TCode over USB serial while the video plays. Pausing holds the
-   device where it is; Stop, Home and Disconnect move every axis to the middle of its range.
+   device where it is; Stop, Home and Disconnect move every axis to its rest position.
 
 ### How a video finds its script
 
@@ -499,7 +533,7 @@ The app saves what it found in `player-library.json`, so the library appears as 
 app opens instead of after a full scan. Then it checks in the background for changes. It
 reads only each folder's date and lists again only the folders where files were added,
 removed or renamed. You can turn the check off in
-**Settings > Library and Device...**.
+**Settings > Library**.
 
 **Rescan** lists every folder again. Use it if a change was missed, for example when a
 script was saved over in place, or on a FAT32 or exFAT drive, which may not update folder
@@ -510,7 +544,7 @@ dates.
 Most scripts only move the stroke. **Motion** makes up movement for the other axes, and
 **Learned** motion takes it from your own multi-axis scripts:
 
-1. Open **Settings > Library and Device...**, find the axis under **Motion** and click **Change...**.
+1. Open **Settings > Motion**, find the axis and click **Change...**.
 2. Set **Motion** to **Learned - moves from your own scripts**.
 3. Click **Learn from My Scripts**. This reads every funscript in the player's folders and
    changes none of them. With thousands of scripts it takes around half a minute. You only do
@@ -575,7 +609,7 @@ the output named after it. Arrange, trim and add audio as usual, then click **St
 - The videos and scripts are used where they are. Nothing is copied into the `Input` folder.
 - All of the playlist is included, whatever the search and filters hide. Videos with no
   funscript are left out of the merge unless you turn off **Skip videos with no funscript** in
-  **Settings > Merging and App...**.
+  **Settings > Merge**.
 - Two videos of the same name in different folders each keep their own script and trim.
 - **Refresh Files** picks up axis files added since. **Back to Input Folder** closes the playlist
   and brings back the list you had before.
@@ -597,7 +631,8 @@ Press **L** to mark a video as a favorite (★), or click its star in the librar
 to flag it for delete (✕). In the library these act on the selected videos, and in the player on
 the one playing. Pressing the key again removes the mark. **Delete Flagged...**, which appears in
 the library once something is flagged, lists the flagged videos, then sends them to the
-Recycle Bin together with any funscripts in the same folder. Scripts in your separate
+Recycle Bin together with any funscripts in the same folder. A network drive has no Recycle Bin, so
+videos on one are deleted for good; the app warns you first. Scripts in your separate
 funscript folders are not touched, nor are scripts added to another video as an alternate.
 
 ### Keys
@@ -653,18 +688,26 @@ rather than being asked to jump there at once.
 The player uses [VLC](https://www.videolan.org/) to play video, so it plays anything VLC
 does. VLC's files sit in the `libvlc` folder next to the app, so keep that folder with it.
 
-## Options
+## Settings
 
-Open **Settings > Merging and App...** to change:
+Click **Settings** at the bottom left, or **Settings...** in the player. The tabs down the left are:
 
 | Tab | Settings |
 |---|---|
-| Paths & Tools | Temp, output and audio library folders; whether to scan subfolders of the input folder; locations of `ffmpeg` and `ffprobe` if they aren't on your `PATH` |
-| Encoding | NVENC on/off, AV1 or H.264, quality and presets, target resolution (default 1920x1080), frame rate (default 60), number of parallel encodes, audio bitrate/channels/sample rate |
+| Library | Video and funscript folders, checking them for changes, moving previews, making every thumbnail or preview again |
+| Device | COM port and connection, script offset, curve between points, auto-home |
+| Axes | Which axes are used, and each one's limits, rest position, scale, speed limit and offset |
+| Motion | Movement made up for axes a scene has no script for |
 | Merge | Default output name, transition gaps on/off, maximum axis speed, whether to skip videos without a funscript, credits slides on/off, which file extensions count as video |
-| Application | Remember window size, scan on launch, warn before overwriting an existing output, log font size |
+| Encoding | NVENC on/off, AV1 or H.264, quality and presets, target resolution (default 1920x1080), frame rate (default 60), number of parallel encodes, audio bitrate/channels/sample rate |
+| Paths & Tools | Temp, output and audio library folders; whether to scan subfolders of the input folder; locations of `ffmpeg` and `ffprobe` if they aren't on your `PATH` |
 | Audio Sorting | Sort a voice pack into Voice / Category / Intensity folders (a tool, not a setting) |
-| Credits & License | Version, credits (including every voice pack performer), and the full license text |
+| Application | Remember window size, scan on launch, warn before overwriting an existing output, log font size |
+| Help | A short guide to each part of the app, what to try when something goes wrong, and every key |
+| About | Version, where the app keeps your files, credits (including every voice pack performer), and the full license text |
+
+**Restore Page Defaults** resets the open tab only, and keeps your folders and COM port. While a merge
+or another tool is running, you can still change the first four tabs; the rest wait until it's done.
 
 AV1 gives smaller files. H.264 plays on more devices. Videos are letterboxed to the target
 resolution rather than cropped or stretched.

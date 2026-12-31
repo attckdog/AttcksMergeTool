@@ -17,6 +17,12 @@ internal sealed class NavList : ListBox
     public int FittedWidth =>
         Items.Cast<object>().Max(item => TextRenderer.MeasureText(item.ToString(), Font).Width) + LogicalToDeviceUnits(24);
 
+    /// <summary>The row at a point, or -1 below the last.</summary>
+    public int RowAt(Point point) {
+        int row = IndexFromPoint(point);
+        return row >= 0 && row < Items.Count && GetItemRectangle(row).Contains(point) ? row : -1;
+    }
+
     protected override void OnFontChanged(EventArgs e) {
         base.OnFontChanged(e);
         ItemHeight = Font.Height + LogicalToDeviceUnits(12);

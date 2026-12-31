@@ -7,7 +7,7 @@ namespace AttcksMergeTool.UI;
 
 /// <summary>
 /// Plays the moving preview of the one video whose picture the pointer rests on. A preview is made
-/// the first time it is wanted, as those of a whole library would take hours and gigabytes.
+/// the first time it is wanted, as those of a whole library take a long time and gigabytes, unless the user has them all made from the settings.
 /// </summary>
 /// <param name="redraw">Has the video at a path drawn again.</param>
 internal sealed class HoverPreview : IDisposable

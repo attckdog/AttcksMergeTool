@@ -22,6 +22,11 @@ public sealed class FolderListEditor : UserControl
         Button add = NewButton("Add...");
         Button remove = NewButton("Remove");
 
+        var tips = new Tips();
+        Disposed += (_, _) => tips.Dispose();
+        tips.SetToolTip(add, "Adds a folder to the list.");
+        tips.SetToolTip(remove, "Takes the selected folder off the list. The folder itself is not touched. (Delete)");
+
         add.Click += (_, _) => Add();
         remove.Click += (_, _) => RemoveSelected();
         _list.KeyDown += (_, e) => {

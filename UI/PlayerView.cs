@@ -39,7 +39,7 @@ public sealed partial class PlayerView : UserControl
     private readonly Button _btnKeys = NewButton("Keys");
     private readonly CheckBox _chkShowQueue = new() { Text = "Up next", AutoSize = true, Margin = new Padding(5, 7, 5, 0) };
     private readonly CheckBox _chkShowScript = new() { Text = "Show script", AutoSize = true, Margin = new Padding(5, 7, 5, 0) };
-    private readonly ToolTip _toolTip = new() { AutoPopDelay = 10000, InitialDelay = 400 };
+    private readonly Tips _toolTip = new();
 
     private readonly Label _lblDevice = new() {
         AutoSize = true,
@@ -219,6 +219,12 @@ public sealed partial class PlayerView : UserControl
             if (!_loadingSettings) Settings.ShowQueue = _chkShowQueue.Checked;
             _split.Panel1Collapsed = _fullscreen || !_chkShowQueue.Checked;
         };
+        _toolTip.SetToolTip(_btnScript, "Picks between a video's scripts, or adds another. Play a video first.");
+        _toolTip.SetToolTip(_btnConnect, "Connects to the COM port chosen in Settings, or disconnects from it. (Ctrl+D)");
+        _toolTip.SetToolTip(_btnHome, "Moves every axis to its rest position. (H)");
+        _toolTip.SetToolTip(_chkShowScript, "Shows each axis of the script under the picture. Click it to jump to that moment. (C)");
+        _toolTip.SetToolTip(_btnKeys, "Lists every key that works in the player. (F1)");
+        _toolTip.SetToolTip(_btnSettings, "Opens the device settings: COM port, offset, limits and motion.");
         _toolTip.SetToolTip(_chkShowQueue, "The videos that play after this one.");
 
         _uiTimer.Tick += (_, _) => UpdateTransport();
@@ -259,6 +265,12 @@ public sealed partial class PlayerView : UserControl
             _queue.RestartShuffle();
             _saveSettings();
         };
+        _toolTip.SetToolTip(_btnPrevious, "Plays the previous video. (P)");
+        _toolTip.SetToolTip(_btnPlay, "Play or pause. The device holds still while paused. (Space)");
+        _toolTip.SetToolTip(_btnStop, "Stops the video and homes the device. (S)");
+        _toolTip.SetToolTip(_btnNext, "Plays the next video. (N)");
+        _toolTip.SetToolTip(_volume, "Volume. (Up and Down; M mutes)");
+        _toolTip.SetToolTip(_btnFullscreen, "Fills the screen with the video. (F, and Escape to leave)");
         _toolTip.SetToolTip(_chkShuffle, "Play the videos up next in a random order, each one once. (R)");
 
         foreach (Button button in new[] { _btnPrevious, _btnPlay, _btnStop, _btnNext, _btnFullscreen }) button.TabStop = false;

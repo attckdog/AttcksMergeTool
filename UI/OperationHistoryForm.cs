@@ -21,6 +21,8 @@ internal sealed class OperationHistoryForm : Form
     private readonly Button _btnFolder = new ThemeButton { Text = "Open Folder", AutoSize = true };
     private readonly Button _btnClose = new ThemeButton { Text = "Close", AutoSize = true, DialogResult = DialogResult.Cancel };
 
+    private readonly Tips _toolTip = new();
+
     private bool _busy;
     private int _showing;
 
@@ -60,7 +62,7 @@ internal sealed class OperationHistoryForm : Form
         ForeColor = Theme.Text;
 
         SetUp(_runs, [("When", 0.24F), ("Operation", 0.26F), ("Changed", 0.3F), ("State", 0.2F)]);
-        SetUp(_items, [("Script", 0.45F), ("Files", 0.12F), ("Undo", 0.43F)]);
+        SetUp(_items, [("Name", 0.45F), ("Files", 0.12F), ("Undo", 0.43F)]);
 
         var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(10) };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -78,6 +80,11 @@ internal sealed class OperationHistoryForm : Form
         Controls.Add(body);
         Controls.Add(bar);
         CancelButton = _btnClose;
+
+        _toolTip.SetToolTip(_btnUndoItems, "Undoes only the rows selected in the lower list. Any changed since are left alone.");
+        _toolTip.SetToolTip(_btnUndoRun, "Undoes everything in the selected run. Any changed since are left alone.");
+        _toolTip.SetToolTip(_btnFolder, "Opens the folder with this run's record, and the backups kept by a merge.");
+        Disposed += (_, _) => _toolTip.Dispose();
 
         _runs.SelectedIndexChanged += async (_, _) => await ShowRunAsync();
         _items.SelectedIndexChanged += (_, _) => UpdateButtons();
@@ -137,10 +144,16 @@ internal sealed class OperationHistoryForm : Form
     private static string NameOf(OperationKind kind) => kind switch {
         OperationKind.MergeAxes => "Merge axis files",
         OperationKind.Rename => "Rename scripts",
+        OperationKind.RemoveDuplicates => "Remove duplicate videos",
         _ => "Add alternates"
     };
 
     private static string Summary(OperationRun run) {
+        if (run.Kind == OperationKind.RemoveDuplicates) {
+            int linked = run.Items.Sum(item => item.Changes.Count(change => change.What == OperationHistory.AlternateAction));
+            return $"{run.Items.Count:N0} video{(run.Items.Count == 1 ? "" : "s")}" + (linked > 0 ? $", {linked:N0} alternate{(linked == 1 ? "" : "s")} added" : string.Empty);
+        }
+
         string scripts = $"{run.Items.Count:N0} script{(run.Items.Count == 1 ? "" : "s")}";
         if (run.Kind == OperationKind.AddAlternates) return scripts;
 
@@ -190,6 +203,9 @@ internal sealed class OperationHistoryForm : Form
     private static string FilesOf(OperationItem item) => string.Join(Environment.NewLine, item.Files.Select((file, i) => item.Action switch {
         OperationHistory.MergeAction => i == 0 ? file.From : $"    + {Path.GetFileName(file.From)}",
         OperationHistory.AlternateAction => $"{file.To}{Environment.NewLine}    for {file.From}",
+        OperationHistory.DuplicateAction => i == 0
+            ? $"{file.From}{Environment.NewLine}    kept: {item.Changes.FirstOrDefault(change => change.What == OperationHistory.KeptVideo).To}{Environment.NewLine}    now in: {Path.GetDirectoryName(file.To)}"
+            : $"    + {Path.GetFileName(file.From)}",
         _ => $"{file.From}  ->  {Path.GetFileName(file.To)}"
     }));
 
@@ -199,6 +215,7 @@ internal sealed class OperationHistoryForm : Form
         string what = run.Kind switch {
             OperationKind.MergeAxes => "The main scripts and their separate axis files go back to how they were before the merge. The merged scripts are kept in the history folder.",
             OperationKind.Rename => "Renamed scripts get their old names back, and copies are deleted.",
+            OperationKind.RemoveDuplicates => "The removed videos go back where they were, with their scripts, and into the playlists and tags they were in. Scripts added to the video that was kept are unlinked from it.",
             _ => "The scripts are no longer offered for these videos. No file changes."
         };
 

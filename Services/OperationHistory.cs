@@ -11,21 +11,26 @@ public enum OperationKind
 {
     MergeAxes,
     Rename,
-    AddAlternates
+    AddAlternates,
+    RemoveDuplicates
 }
 
 /// <summary>One script a bulk operation changed, with the axis files that went with it.</summary>
 /// <param name="Number">Which of the run's changes it is, from 1.</param>
 /// <param name="Files">
 /// For a merge, each original and its backup, the main script first. For a rename or copy, the old
-/// name and the new. For an alternate, the video's name and the script.
+/// name and the new. For an alternate, the video's name and the script. For a duplicate, where each
+/// file was and is now, the video first.
 /// </param>
 public sealed record OperationItem(int Number, string Action, DateTime Time, IReadOnlyList<(string From, string To)> Files, bool Undone)
 {
+    /// <summary>For a duplicate, what else changed: the video kept, scripts linked to it, and playlists and tags it took over.</summary>
+    public IReadOnlyList<(string What, string From, string To)> Changes { get; init; } = [];
+
     public string Name => Path.GetFileNameWithoutExtension(Action == OperationHistory.AlternateAction ? Files[0].To : Files[0].From);
 }
 
-/// <summary>One use of Merge Checked, Rename Checked or Add Checked.</summary>
+/// <summary>One use of Merge Checked, Rename Checked, Add Checked or Remove Checked.</summary>
 public sealed record OperationRun(string Folder, OperationKind Kind, DateTime Time, IReadOnlyList<OperationItem> Items)
 {
     public int UndoneCount => Items.Count(item => item.Undone);
@@ -46,12 +51,26 @@ public static class OperationHistory
     public const string MergeLog = ScriptAxisMerger.LogFileName;
     public const string RenameLog = "renames.csv";
     public const string AlternateLog = "alternates.csv";
+    public const string DuplicateLog = "duplicates.csv";
     public const string UndoneLog = "undone.csv";
 
     public const string MergeAction = "Merge";
     public const string RenameAction = "Rename";
     public const string CopyAction = "Copy";
     public const string AlternateAction = "Alternate";
+    public const string DuplicateAction = "Duplicate";
+
+    // What a line of the duplicates log records.
+    internal const string MovedFile = "Moved";
+    internal const string KeptVideo = "Kept";
+    internal const string InPlaylist = "Playlist";
+    internal const string InTag = "Tag";
+    internal const string InFavorites = "Favorite";
+    internal const string FlaggedForDelete = "Flag";
+
+    /// <summary>The kept video took the removed one's place in a list, or was in it already.</summary>
+    internal const string Replaced = "Replaced";
+    internal const string TakenOut = "Taken out";
 
     private const string TimeFormat = "yyyy-MM-dd HH:mm:ss";
 
@@ -61,7 +80,8 @@ public static class OperationHistory
     /// </summary>
     private static readonly TimeSpan WriteTolerance = TimeSpan.FromMinutes(1);
 
-    public static string DefaultRoot => Path.Combine(
+    /// <summary>Settable so that a check of the app does not write to the user's own history.</summary>
+    public static string DefaultRoot { get; internal set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AttcksMergeTool", "History");
 
     // --- Writing ---
@@ -80,6 +100,10 @@ public static class OperationHistory
 
     public static void LogAlternates(string run, IEnumerable<ScriptAlternate> alternates) =>
         Append(Path.Combine(run, AlternateLog), "Time,Video,Script", alternates.Select(alternate => new[] { alternate.Video, alternate.Script }));
+
+    internal static void LogDuplicate(string run, int number, IEnumerable<(string What, string From, string To)> lines) =>
+        Append(Path.Combine(run, DuplicateLog), "Time,Number,What,From,To",
+            lines.Select(line => new[] { number.ToString(CultureInfo.InvariantCulture), line.What, line.From, line.To }));
 
     internal static void MarkUndone(string run, int number) =>
         Append(Path.Combine(run, UndoneLog), "Time,Number", [[number.ToString(CultureInfo.InvariantCulture)]]);
@@ -130,6 +154,14 @@ public static class OperationHistory
                 kind = OperationKind.AddAlternates;
                 items = [.. Rows(Path.Combine(folder, AlternateLog), 3)
                     .Select((row, i) => new OperationItem(i + 1, AlternateAction, Time(row[0]), [(row[1], row[2])], undone.Contains(i + 1)))];
+            } else if (File.Exists(Path.Combine(folder, DuplicateLog))) {
+                kind = OperationKind.RemoveDuplicates;
+                items = [.. Rows(Path.Combine(folder, DuplicateLog), 5)
+                    .GroupBy(row => Number(row[1]))
+                    .Where(set => set.Any(row => row[2] == MovedFile))
+                    .Select(set => new OperationItem(set.Key, DuplicateAction, Time(set.First()[0]), [.. set.Where(row => row[2] == MovedFile).Select(row => (row[3], row[4]))], undone.Contains(set.Key)) {
+                        Changes = [.. set.Where(row => row[2] != MovedFile).Select(row => (row[2], row[3], row[4]))]
+                    })];
             } else {
                 return null;
             }
@@ -182,6 +214,11 @@ public static class OperationHistory
                 if (item.Files.FirstOrDefault(file => File.Exists(file.From)).From is { } taken) return $"There is a {Path.GetFileName(taken)} again";
                 return null;
 
+            case DuplicateAction:
+                if (item.Files.FirstOrDefault(file => !File.Exists(file.To)).To is { } deleted) return $"The removed copy is no longer in {Path.GetDirectoryName(deleted)}";
+                if (item.Files.FirstOrDefault(file => File.Exists(file.From)).From is { } again) return $"There is a {Path.GetFileName(again)} again";
+                return null;
+
             case CopyAction:
                 if (item.Files.Any(file => !File.Exists(file.To))) return "The copy has been moved, renamed or deleted since";
                 if (item.Files.Any(file => !File.Exists(file.From) || !SameContent(file.From, file.To))) return "The copy is no longer the same as the original";
@@ -211,6 +248,7 @@ public static class OperationHistory
                 switch (item.Action) {
                     case MergeAction: UndoMerge(item); break;
                     case RenameAction: UndoRename(item); break;
+                    case DuplicateAction: UndoDuplicate(item, player); break;
                     case CopyAction: foreach ((_, string copy) in item.Files) File.Delete(copy); break;
                     case AlternateAction: player.RemoveAlternate(item.Files[0].From, item.Files[0].To); break;
                 }
@@ -261,6 +299,46 @@ public static class OperationHistory
         } catch {
             foreach ((string from, string to) in done) File.Move(from, to);
             throw;
+        }
+    }
+
+    /// <summary>Puts the copy back, with its scripts, and in the lists it was in.</summary>
+    private static void UndoDuplicate(OperationItem item, PlayerSettings player) {
+        foreach ((string from, _) in item.Files) Directory.CreateDirectory(Path.GetDirectoryName(from)!);
+        UndoRename(item);
+        RemoveEmpty(Path.GetDirectoryName(item.Files[0].To)!);
+
+        string gone = item.Files[0].From;
+        string? kept = item.Changes.FirstOrDefault(change => change.What == KeptVideo).To;
+
+        void PutBack(List<string>? videos, string how) {
+            if (videos is null || videos.Contains(gone, StringComparer.OrdinalIgnoreCase)) return;
+
+            int index = how == Replaced ? videos.FindIndex(path => string.Equals(path, kept, StringComparison.OrdinalIgnoreCase)) : -1;
+            if (index >= 0) videos[index] = gone;
+            else videos.Add(gone);
+        }
+
+        foreach ((string what, string from, string to) in item.Changes) {
+            switch (what) {
+                case AlternateAction: player.RemoveAlternate(from, to); break;
+                case InPlaylist: PutBack(player.FindPlaylist(from)?.Videos, to); break;
+                case InTag: PutBack(player.FindTag(from)?.Videos, to); break;
+                case InFavorites: PutBack(player.Favorites, to); break;
+                case FlaggedForDelete: PutBack(player.DeleteFlags, to); break;
+            }
+        }
+    }
+
+    /// <summary>Deletes a removed copy's folder, and those of its run and of them all, as far as nothing is in them.</summary>
+    internal static void RemoveEmpty(string folder) {
+        try {
+            for (int i = 0; i < 3 && !Directory.EnumerateFileSystemEntries(folder).Any(); i++) {
+                Directory.Delete(folder);
+                folder = Path.GetDirectoryName(folder)!;
+            }
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            // An empty folder left behind does no harm.
         }
     }
 

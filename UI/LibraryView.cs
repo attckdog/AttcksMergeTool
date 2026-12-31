@@ -59,6 +59,13 @@ public sealed partial class LibraryView : UserControl
     private readonly Action _saveSettings;
     private readonly ScriptPicker _scripts;
     private readonly ThumbnailLoader _thumbnails;
+
+    /// <summary>Makes every picture again, for the button in the settings.</summary>
+    public ThumbnailRemaker Remaker { get; }
+
+    /// <summary>The same for the moving previews.</summary>
+    public ThumbnailRemaker PreviewRemaker { get; }
+
     private readonly HoverPreview _preview;
 
     private readonly CategoryList _categories = new();
@@ -93,7 +100,7 @@ public sealed partial class LibraryView : UserControl
     private readonly Button _btnEmpty = NewButton("Add Video Folders...");
 
     private readonly SplitContainer _split = new() { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1, SplitterWidth = 5 };
-    private readonly ToolTip _toolTip = new() { AutoPopDelay = 10000, InitialDelay = 400 };
+    private readonly Tips _toolTip = new();
     private readonly ContextMenuStrip _popup = new() { ShowImageMargin = false };
     private readonly System.Windows.Forms.Timer _typing = new() { Interval = 150 };
 
@@ -116,6 +123,14 @@ public sealed partial class LibraryView : UserControl
         _thumbnails = new ThumbnailLoader(pictures, playing);
         _preview = new HoverPreview(pictures, RedrawVideo);
         _thumbnails.Loaded += RedrawVideo;
+
+        Remaker = new ThumbnailRemaker(pictures, () => _library.Status is null ? Pictured() : [], playing);
+        Remaker.Made += _thumbnails.Refresh;
+        PreviewRemaker = new ThumbnailRemaker(pictures, () => _library.Status is null ? Pictured() : [], playing, previews: true);
+        foreach (ThumbnailRemaker remaker in new[] { Remaker, PreviewRemaker }) {
+            remaker.Changed += UpdateStatus;
+            remaker.Finished += ShowMessage;
+        }
 
         BuildUi();
         LoadFilter();
@@ -210,14 +225,21 @@ public sealed partial class LibraryView : UserControl
             else ClearFilter();
         };
 
-        _toolTip.SetToolTip(_txtSearch, "Finds videos whose name, author or tags have every word, in any order.");
+        _toolTip.SetToolTip(_txtSearch, "Finds videos whose name, author or tags have every word, in any order. (Ctrl+F)");
+        _toolTip.SetToolTip(_cboScript, "Shows only videos with this kind of script. Multi-axis means movement on more than the stroke.");
+        _toolTip.SetToolTip(_cboLength, "Shows only videos of this length.");
+        _toolTip.SetToolTip(_cboAge, "Shows only videos whose file arrived in its folder this recently.");
+        _toolTip.SetToolTip(_cboSort, "The order the videos are listed and played in. A playlist keeps its own order.");
+        _toolTip.SetToolTip(_btnClear, "Clears the search and every filter.");
+        _toolTip.SetToolTip(_btnMore, "Rename, delete, repeat, shuffle or merge what is on show.");
         _toolTip.SetToolTip(_btnPlay, "Plays the videos on show, from the first selected, or from the top.");
         _toolTip.SetToolTip(_btnShuffle, "Plays the videos on show in a random order.");
         _toolTip.SetToolTip(_btnAddTo, "Puts the selected videos in a playlist.");
         _toolTip.SetToolTip(_btnTags, "Puts your own tags on the selected videos. Select many with Shift or Ctrl. The files are not changed.");
-        _toolTip.SetToolTip(_btnRescan, "Looks through every folder again.");
+        _toolTip.SetToolTip(_btnRescan, "Looks through every folder again. Changes are usually found by themselves; use this if one was missed.");
         _toolTip.SetToolTip(_btnFolders, "Chooses the folders your videos and funscripts are in.");
-        _toolTip.SetToolTip(_btnDelete, "Sends every video flagged for delete, and the funscripts beside it, to the Recycle Bin.");
+        _toolTip.SetToolTip(_btnDelete, "Sends every video flagged for delete, and the funscripts beside it, to the Recycle Bin. It lists them and asks first. A network drive has no Recycle Bin, so videos there are deleted for good.");
+        _toolTip.SetToolTip(_categories, _categories.TipAt);
 
         var heading = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 6) };
         heading.Controls.AddRange([_lblTitle, _lblStatus]);
@@ -347,8 +369,12 @@ public sealed partial class LibraryView : UserControl
         if (_library.Items.Any(item => _library.DetailsOf(item) is null)) return;
 
         _filledFor = set;
-        _thumbnails.Fill([.. _library.Items.Select(item => (item.VideoPath, _library.StampOf(item), _library.DetailsOf(item)?.DurationMs))]);
+        _thumbnails.Fill(Pictured());
     }
+
+    /// <summary>Every video, with what its picture is made from.</summary>
+    private List<(string Video, FileStamp? Stamp, int? DurationMs)> Pictured() =>
+        [.. _library.Items.Select(item => (item.VideoPath, _library.StampOf(item), _library.DetailsOf(item)?.DurationMs))];
 
     private void UpdateStatus() {
         _lblTitle.Text = Category.Title;
@@ -366,6 +392,8 @@ public sealed partial class LibraryView : UserControl
         if (_list.SelectedIndices.Count > 1) text += $" \u00B7 {_list.SelectedIndices.Count:N0} selected";
         if (_library.Status is { } status) text += $" \u00B7 {status}";
 
+        if (Remaker.Running) text += $" \u00B7 {Remaker.Status}";
+        if (PreviewRemaker.Running) text += $" \u00B7 {PreviewRemaker.Status}";
         _lblStatus.Text = _message ?? text;
         _lblStatus.ForeColor = _message is null ? Theme.MutedText : Theme.Link;
 
@@ -565,6 +593,14 @@ public sealed partial class LibraryView : UserControl
         }
     }
 
+    private static bool HasNoRecycleBin(string path) {
+        try {
+            return Path.GetPathRoot(Path.GetFullPath(path)) is not { } root || root.StartsWith(@"\\", StringComparison.Ordinal) || new DriveInfo(root).DriveType != DriveType.Fixed;
+        } catch (ArgumentException) {
+            return true;
+        }
+    }
+
     /// <summary>Sends every video flagged for delete to the Recycle Bin, once the user has confirmed it.</summary>
     private void DeleteFlagged() {
         List<PlayerItem> doomed = _library.Doomed();
@@ -582,7 +618,8 @@ public sealed partial class LibraryView : UserControl
         DialogResult answer = MessageBox.Show(this,
             $"Send {doomed.Count} video{(doomed.Count == 1 ? "" : "s")} ({bytes / 1024.0 / 1024 / 1024:0.0} GB)"
             + (scripts > 0 ? $" and the {scripts} funscript{(scripts == 1 ? "" : "s")} beside them" : string.Empty)
-            + $" to the Recycle Bin?\n\n{list}",
+            + $" to the Recycle Bin?\n\n{list}"
+            + (doomed.Any(item => HasNoRecycleBin(item.VideoPath)) ? "\n\nWarning: some of these are on a network drive, which has no Recycle Bin. They will be deleted for good." : string.Empty),
             "Delete Flagged Videos", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
 
         if (answer != DialogResult.OK) return;
@@ -596,7 +633,7 @@ public sealed partial class LibraryView : UserControl
         }
 
         int deleted = doomed.Count(item => !File.Exists(item.VideoPath));
-        ShowMessage($"Sent {deleted} video{(deleted == 1 ? "" : "s")} to the Recycle Bin");
+        ShowMessage($"Deleted {deleted} video{(deleted == 1 ? "" : "s")}");
     }
 
     /// <remarks>The list itself is not told when it is the view that is hidden.</remarks>
@@ -612,6 +649,10 @@ public sealed partial class LibraryView : UserControl
             _library.StatusChanged -= LibraryStatusChanged;
             _library.Message -= ShowMessage;
 
+            foreach (ThumbnailRemaker remaker in new[] { Remaker, PreviewRemaker }) {
+                remaker.Changed -= UpdateStatus;
+                remaker.Dispose();
+            }
             _thumbnails.Dispose();
             _preview.Dispose();
             _typing.Dispose();

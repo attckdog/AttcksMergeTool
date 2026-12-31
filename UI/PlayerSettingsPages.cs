@@ -4,33 +4,40 @@ using AttcksMergeTool.Services;
 namespace AttcksMergeTool.UI;
 
 /// <summary>
-/// Where the player looks for videos and scripts, and how it talks to the device. Edits a
-/// copy, handed back as <see cref="Result"/> on OK.
+/// The pages of <see cref="SettingsForm"/> for the library and the player: where they look for
+/// videos and scripts, and how the player talks to the device.
 /// </summary>
-public sealed class PlayerSettingsForm : Form
+internal sealed class PlayerSettingsPages : IDisposable
 {
     private static readonly Dictionary<string, string> AxisNames = new() {
         ["L0"] = "Stroke", ["L1"] = "Surge", ["L2"] = "Sway",
         ["R0"] = "Twist", ["R1"] = "Roll", ["R2"] = "Pitch"
     };
 
+    private const int FoldersWidth = 640;
+
     private static readonly int[] BaudRates = [9600, 57600, 115200, 230400, 250000, 460800, 921600];
 
+    /// <summary>A copy, for the axes the rows edit.</summary>
     private readonly PlayerSettings _settings;
 
-    private readonly FolderListEditor _videoFolders = new() { Dock = DockStyle.Fill };
-    private readonly FolderListEditor _scriptFolders = new() { Dock = DockStyle.Fill };
+    private readonly FolderListEditor _videoFolders = new() { Width = FoldersWidth };
+    private readonly FolderListEditor _scriptFolders = new() { Width = FoldersWidth };
     private readonly CheckBox _chkSubfolders = NewCheckBox("Include subfolders of every folder");
     private readonly CheckBox _chkCheckOnOpen = NewCheckBox("Check the folders for changes when the player opens");
     private readonly CheckBox _chkPreviews = NewCheckBox("Play a short preview when you point at a video's picture");
 
+    private readonly RemakeRow _thumbnails;
+    private readonly RemakeRow _previews;
+
     private readonly ComboBox _cboPort = NewCombo(160);
+    private readonly Button _btnRefresh = new ThemeButton { Text = "Refresh", AutoSize = true, Margin = new Padding(0, 4, 0, 4) };
     private readonly ComboBox _cboBaud = NewCombo(120);
     private readonly CheckBox _chkDtrRts = NewCheckBox("Raise DTR/RTS when connecting");
     private readonly NumericUpDown _numRate = NewNumeric(10, 200);
     private readonly NumericUpDown _numOffset = NewNumeric(-1000, 1000);
 
-    private readonly ComboBox _cboCurve = NewCombo(260);
+    private readonly ComboBox _cboCurve = NewCombo(300);
     private readonly CheckBox _chkAutoHome = NewCheckBox("Ease the device to rest when the script stops driving it");
     private readonly NumericUpDown _numHomeDelay = NewSeconds(60);
     private readonly NumericUpDown _numHomeDuration = NewSeconds(30);
@@ -41,6 +48,7 @@ public sealed class PlayerSettingsForm : Form
         NumericUpDown Rest, NumericUpDown Scale, NumericUpDown SpeedLimit, NumericUpDown Offset, CheckBox Invert);
 
     private readonly List<AxisRow> _axisRows = [];
+    private readonly List<(AxisRange Axis, Label Summary)> _motionSummaries = [];
 
     private static readonly (ScriptCurve Curve, string Caption)[] Curves = [
         (ScriptCurve.Smooth, "Smooth (eases into each turn)"),
@@ -50,7 +58,7 @@ public sealed class PlayerSettingsForm : Form
     private readonly IReadOnlyCollection<string> _videoExtensions;
     private readonly Func<DeviceSync?> _device;
 
-    /// <summary>Notices the device coming or going, which can happen while this window is open.</summary>
+    /// <summary>Notices the device coming or going, which can happen while the settings are open.</summary>
     private readonly System.Windows.Forms.Timer _deviceTimer = new() { Interval = 250 };
 
     private AxisRow? _previewing;
@@ -58,41 +66,43 @@ public sealed class PlayerSettingsForm : Form
 
     /// <param name="videoExtensions">The video extensions the player's saved library was listed with.</param>
     /// <param name="device">The connected device, or null while there is none.</param>
-    public PlayerSettingsForm(PlayerSettings settings, IReadOnlyCollection<string> videoExtensions, Func<DeviceSync?> device) {
+    public PlayerSettingsPages(PlayerSettings settings, IReadOnlyCollection<string> videoExtensions, Func<DeviceSync?> device, ThumbnailRemaker thumbnails, ThumbnailRemaker previews) {
         _device = device;
+        _thumbnails = new RemakeRow(thumbnails, "Force Generate Thumbnails");
+        _previews = new RemakeRow(previews, "Force Generate Previews");
         _settings = settings.Clone();
         _videoExtensions = videoExtensions;
-        BuildUi();
-        LoadControls();
+
+        foreach (int rate in BaudRates) _cboBaud.Items.Add(rate.ToString());
+        foreach ((ScriptCurve _, string caption) in Curves) _cboCurve.Items.Add(caption);
+
+        var defaults = new PlayerSettings();
+        Pages = [
+            ("Library", BuildLibraryPage(), () => LoadLibrary(defaults)),
+            ("Device", BuildDevicePage(), () => LoadDevice(defaults)),
+            ("Axes", BuildAxesPage(), () => LoadAxes(defaults)),
+            ("Motion", BuildMotionPage(), () => LoadMotion(defaults))
+        ];
+
+        _videoFolders.Folders = _settings.VideoFolders;
+        _scriptFolders.Folders = _settings.ScriptFolders;
+        FillPorts(_settings.SerialPort);
+        LoadLibrary(_settings);
+        LoadDevice(_settings);
+        LoadAxes(_settings);
+        LoadMotion(_settings);
 
         UpdatePreviewButtons();
         _deviceTimer.Tick += (_, _) => UpdatePreviewButtons();
         _deviceTimer.Start();
     }
 
-    /// <summary>The edited settings, once OK is pressed.</summary>
-    public PlayerSettings Result => _settings;
+    /// <summary>The pages in order, each with what puts its settings back to their defaults.</summary>
+    public IReadOnlyList<(string Caption, Panel Page, Action Reset)> Pages { get; }
 
-    private void BuildUi() {
-        Text = "Player Settings";
-        Size = new Size(1340, 900);
-        MinimumSize = new Size(700, 600);
-        StartPosition = FormStartPosition.CenterParent;
-        MinimizeBox = false;
-        ShowInTaskbar = false;
-        BackColor = Theme.Window;
-        ForeColor = Theme.Text;
+    private Panel BuildLibraryPage() {
+        TableLayoutPanel grid = NewGrid();
 
-        var grid = new TableLayoutPanel {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            ColumnCount = 2,
-            Padding = new Padding(15, 10, 20, 10)
-        };
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 200));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-
-        AddHeading(grid, "Library");
         AddRow(grid, "Video folders:", _videoFolders);
         AddRow(grid, "Funscript folders:", _scriptFolders);
         AddHint(grid, "Funscripts beside the videos are always found. A script belongs to a video by name, wherever each sits.");
@@ -102,16 +112,53 @@ public sealed class PlayerSettingsForm : Form
         AddRow(grid, string.Empty, _chkPreviews);
         AddHint(grid, "A preview is an animated GIF, made the first time you point at a video, which takes a second or so, and then kept. Each takes up to about 1 MB of disk space.");
 
-        AddHeading(grid, "Device (TCode over USB serial)");
+        AddRow(grid, "Make again:", _thumbnails.Panel);
+        AddRow(grid, string.Empty, _previews.Panel);
+        AddHint(grid, "Makes the picture, or the moving preview, of every video in the library, replacing those there are. It starts at once, without OK, and goes on in the background after you close this. " +
+            "It waits while a video plays. Previews take longer than thumbnails, and about half a gigabyte of disk space for every 1,000 videos.");
 
-        var refresh = new ThemeButton {
-            Text = "Refresh",
-            AutoSize = true,
-            Margin = new Padding(0, 4, 0, 4)
-        };
-        refresh.Click += (_, _) => FillPorts(_cboPort.Text);
+        return NewPage(grid);
+    }
 
-        AddRow(grid, "COM port:", Row(_cboPort, refresh));
+    /// <summary>A button that has every picture of a kind made again, or stops that, and how far it is.</summary>
+    private sealed class RemakeRow : IDisposable
+    {
+        private readonly ThumbnailRemaker _remaker;
+        private readonly string _caption;
+        private readonly Label _status = new() { AutoSize = true, MaximumSize = new Size(FoldersWidth - 240, 0), UseMnemonic = false, ForeColor = Theme.MutedText, Margin = new Padding(8, 10, 0, 4) };
+
+        public RemakeRow(ThumbnailRemaker remaker, string caption) {
+            _remaker = remaker;
+            _caption = caption;
+            Panel = Row(Button, _status);
+
+            Button.Click += (_, _) => {
+                if (_remaker.Running) _remaker.Stop();
+                else _ = _remaker.StartAsync();
+            };
+            _remaker.Changed += ShowStatus;
+            ShowStatus();
+        }
+
+        public Button Button { get; } = new ThemeButton { Width = 230, Height = 30, Margin = new Padding(0, 4, 0, 4) };
+
+        public FlowLayoutPanel Panel { get; }
+
+        private void ShowStatus() {
+            Button.Text = _remaker.Running ? "Stop" : _caption;
+            _status.Text = _remaker.Status;
+        }
+
+        public void Dispose() => _remaker.Changed -= ShowStatus;
+    }
+
+    private Panel BuildDevicePage() {
+        TableLayoutPanel grid = NewGrid();
+
+        _btnRefresh.Click += (_, _) => FillPorts(_cboPort.Text);
+
+        AddHeading(grid, "Connection (TCode over USB serial)");
+        AddRow(grid, "COM port:", Row(_cboPort, _btnRefresh));
         AddRow(grid, "Baud rate:", _cboBaud);
         AddRow(grid, string.Empty, _chkDtrRts);
         AddHint(grid, "Leave off unless the device ignores commands: on many ESP32 boards, the SR6's included, raising them restarts the board.");
@@ -129,19 +176,24 @@ public sealed class PlayerSettingsForm : Form
         AddRow(grid, string.Empty, _chkHomeDuringHolds);
         AddHint(grid, "When paused, before the script starts or after it ends, each axis is left alone this long, then moved to its rest position. It eases back in when the script picks up again.");
 
-        AddHeading(grid, "Axes");
-        AddHint(grid, "Untick an axis to leave it alone. Drag the two bars to set the part of its travel a script's 0 to 100 is spread over. " +
+        return NewPage(grid);
+    }
+
+    private Panel BuildAxesPage() {
+        TableLayoutPanel grid = NewGrid();
+
+        AddWideHint(grid, "Untick an axis to leave it alone. Drag the two bars to set the part of its travel a script's 0 to 100 is spread over. " +
             "With the device connected, Preview adds a marker to drag between them: the device follows it, slowly, and the other axes hold still. " +
             "Rest is where homing takes it. Scale grows or shrinks each stroke about the rest position (100% leaves it as written). " +
             "Max speed caps movement in percent of travel per second - a fast stroke is 400 to 600 - and 0 means no limit. " +
-            "Offset is added to the script offset above, for that axis alone.");
+            "Offset is added to the script offset on the Device page, for that axis alone.");
 
         foreach (AxisRange axis in _settings.Axes) {
-            string name = AxisNames.TryGetValue(axis.Axis, out string? friendly) ? $"{axis.Axis} {friendly}" : axis.Axis;
+            string name = NameOf(axis);
             CheckBox enabled = NewCheckBox(name);
-            enabled.Width = LogicalToDeviceUnits(90);
+            enabled.Width = enabled.LogicalToDeviceUnits(90);
             enabled.AutoSize = false;
-            enabled.Height = enabled.Font.Height + LogicalToDeviceUnits(6);
+            enabled.Height = enabled.Font.Height + enabled.LogicalToDeviceUnits(6);
             enabled.Margin = new Padding(0, 13, 6, 6);
 
             var limits = new AxisLimitSlider { AccessibleName = $"{name} limits", Margin = new Padding(0, 0, 4, 4) };
@@ -165,12 +217,17 @@ public sealed class PlayerSettingsForm : Form
                 AxisCaption("Scale %"), row.Scale, AxisCaption("Max speed"), row.SpeedLimit, AxisCaption("Offset ms"), row.Offset, row.Invert));
         }
 
-        AddHeading(grid, "Motion");
-        AddHint(grid, "Motion makes up movement for an axis the scene has no script for - slow random twist on a stroke-only script, say - " +
-            "and can fill the long gaps in one it has. It goes through the axis's range, rest, scale, invert and speed limit above.");
+        return NewPage(grid);
+    }
+
+    private Panel BuildMotionPage() {
+        TableLayoutPanel grid = NewGrid();
+
+        AddWideHint(grid, "Motion makes up movement for an axis the scene has no script for - slow random twist on a stroke-only script, say - " +
+            "and can fill the long gaps in one it has. It goes through the axis's range, rest, scale, invert and speed limit on the Axes page.");
 
         foreach (AxisRange axis in _settings.Axes) {
-            string name = AxisNames.TryGetValue(axis.Axis, out string? friendly) ? $"{axis.Axis} {friendly}" : axis.Axis;
+            string name = NameOf(axis);
 
             var summary = new Label { Text = MotionSummary(axis.Motion), AutoSize = true, Margin = new Padding(12, 8, 6, 0) };
             var change = new ThemeButton {
@@ -179,89 +236,136 @@ public sealed class PlayerSettingsForm : Form
                 Margin = new Padding(0, 3, 0, 3)
             };
             change.Click += (_, _) => EditMotion(axis, name, summary);
+            _motionSummaries.Add((axis, summary));
 
-            AddRow(grid, string.Empty, Row(new Label { Text = name, Width = 110, Margin = new Padding(0, 8, 0, 0) }, change, summary));
+            AddWideRow(grid, Row(new Label { Text = name, Width = 110, Margin = new Padding(0, 8, 0, 0) }, change, summary));
         }
 
-        AddRow(grid, string.Empty, _chkMotionWithoutScript);
+        AddWideRow(grid, _chkMotionWithoutScript);
 
-        var page = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
-        page.Controls.Add(grid);
-
-        var ok = NewButton("OK", Theme.PrimaryAction);
-        ok.Click += (_, _) => {
-            Save();
-            DialogResult = DialogResult.OK;
-        };
-
-        var cancel = NewButton("Cancel", Theme.SecondaryAction);
-        cancel.DialogResult = DialogResult.Cancel;
-
-        AcceptButton = ok;
-        CancelButton = cancel;
-
-        var bar = new BarPanel(DockStyle.Bottom);
-        bar.Controls.AddRange([ok, cancel]);
-
-        Controls.Add(page);
-        Controls.Add(bar);
+        return NewPage(grid);
     }
 
-    private void LoadControls() {
-        _videoFolders.Folders = _settings.VideoFolders;
-        _scriptFolders.Folders = _settings.ScriptFolders;
-        _chkSubfolders.Checked = _settings.IncludeSubfolders;
-        _chkCheckOnOpen.Checked = _settings.CheckForChangesOnOpen;
-        _chkPreviews.Checked = _settings.AnimatedPreviews;
+    /// <summary>Tooltips for what the notes on the pages leave unsaid.</summary>
+    public void AddToolTips(Tips tips) {
+        tips.SetToolTip(_videoFolders, "Every video in these folders is in your library.");
+        tips.SetToolTip(_scriptFolders, "Searched for funscripts, as well as the video folders.");
+        tips.SetToolTip(_chkSubfolders, "Searches every folder under those listed, not just their top level.");
+        tips.SetToolTip(_chkCheckOnOpen, "Finds videos and scripts added since last time. Turn off if your folders are slow to read; Rescan in the library still finds them.");
+        tips.SetToolTip(_chkPreviews, "Shows five moments from along the video.");
 
-        FillPorts(_settings.SerialPort);
-
-        foreach (int rate in BaudRates) _cboBaud.Items.Add(rate.ToString());
-        _cboBaud.Text = _settings.BaudRate.ToString();
-
-        _chkDtrRts.Checked = _settings.DtrRts;
-        _numRate.Value = _settings.UpdateRateHz;
-        _numOffset.Value = _settings.OffsetMs;
-
-        foreach ((ScriptCurve _, string caption) in Curves) _cboCurve.Items.Add(caption);
-        _cboCurve.SelectedIndex = Math.Max(0, Array.FindIndex(Curves, entry => entry.Curve == _settings.Curve));
-
-        _chkAutoHome.Checked = _settings.AutoHome;
-        _numHomeDelay.Value = _settings.AutoHomeDelayMs / 1000m;
-        _numHomeDuration.Value = _settings.AutoHomeDurationMs / 1000m;
-        _chkHomeDuringHolds.Checked = _settings.AutoHomeDuringHolds;
-        _chkMotionWithoutScript.Checked = _settings.MotionWithoutScript;
+        tips.SetToolTip(_thumbnails.Button, "For pictures that are missing, wrong or out of date. Missing ones are also made by themselves. If you stop it, the rest keep the pictures they have.");
+        tips.SetToolTip(_previews.Button, "Makes them all ahead of time, so that none has to be waited for when you point at a picture. Those missing are made first, so you can stop it and carry on another day.");
+        tips.SetToolTip(_cboPort, "The port your device is plugged into. If you are not sure which, unplug it, click Refresh and see which one goes away.");
+        tips.SetToolTip(_btnRefresh, "Lists the ports again, after plugging the device in.");
+        tips.SetToolTip(_cboBaud, "The speed of the connection. It has to match the device's firmware: 115200 for an SR6, unless you changed it.");
+        tips.SetToolTip(_chkDtrRts, "Two signal lines of the serial port, which some boards take as a reset.");
+        tips.SetToolTip(_numRate, "How many positions are sent each second. More is smoother, as far as the device can keep up.");
+        tips.SetToolTip(_numOffset, "Can be changed while a video plays with the , and . keys.");
+        tips.SetToolTip(_cboCurve, "How the device moves from one point of the script to the next.");
+        tips.SetToolTip(_chkAutoHome, "Off, the device stays where the script left it.");
+        tips.SetToolTip(_numHomeDelay, "How long to wait before moving to rest.");
+        tips.SetToolTip(_numHomeDuration, "How long the move to rest takes. Longer is gentler.");
+        tips.SetToolTip(_chkHomeDuringHolds, "Also goes to rest when the script itself holds an axis still for longer than the wait above.");
+        tips.SetToolTip(_chkMotionWithoutScript, "Off, a video without a script leaves the device still.");
 
         foreach (AxisRow row in _axisRows) {
-            row.Enabled.Checked = row.Axis.Enabled;
-            row.Limits.SetLimits(row.Axis.Min, row.Axis.Max);
-            row.Rest.Value = row.Axis.Rest;
-            row.Scale.Value = row.Axis.Scale;
-            row.SpeedLimit.Value = row.Axis.SpeedLimit;
-            row.Offset.Value = row.Axis.OffsetMs;
-            row.Invert.Checked = row.Axis.Invert;
+            tips.SetToolTip(row.Enabled, "Untick to never move this axis.");
+            tips.SetToolTip(row.Limits, "Drag the two bars to set how far this axis may travel. The script is fitted between them.");
+            tips.SetToolTip(row.Preview, "Tries the limits out: drag the marker, and the device follows slowly.");
+            tips.SetToolTip(row.Rest, "Where homing takes this axis, from 0 to 100. 50 is the middle.");
+            tips.SetToolTip(row.Scale, "Makes every movement smaller or larger about the rest position. 100% leaves it as written.");
+            tips.SetToolTip(row.SpeedLimit, "The fastest this axis may move, in percent of its travel per second. 0 is no limit.");
+            tips.SetToolTip(row.Offset, "Added to the script offset on the Device page. Positive moves this axis earlier.");
+            tips.SetToolTip(row.Invert, "Turns this axis the other way round, if it moves opposite to the picture.");
+
+            // The words before the numbers, for the numbers' own tips.
+            Control[] parts = [.. row.Enabled.Parent!.Controls.Cast<Control>()];
+            for (int i = 0; i + 1 < parts.Length; i++) {
+                if (parts[i] is Label caption) tips.SetToolTip(caption, tips.GetToolTip(parts[i + 1]));
+            }
+        }
+
+        foreach ((AxisRange _, Label summary) in _motionSummaries) tips.SetToolTip(summary.Parent!.Controls[1], "Chooses how this axis moves when the script does not say.");
+    }
+
+    private static string NameOf(AxisRange axis) => AxisNames.TryGetValue(axis.Axis, out string? friendly) ? $"{axis.Axis} {friendly}" : axis.Axis;
+
+    // --- Settings to controls and back ---
+
+    /// <remarks>Without the folders: they are the user's own, and have no default to go back to.</remarks>
+    private void LoadLibrary(PlayerSettings settings) {
+        _chkSubfolders.Checked = settings.IncludeSubfolders;
+        _chkCheckOnOpen.Checked = settings.CheckForChangesOnOpen;
+        _chkPreviews.Checked = settings.AnimatedPreviews;
+    }
+
+    /// <remarks>Without the port, for the same reason.</remarks>
+    private void LoadDevice(PlayerSettings settings) {
+        _cboBaud.Text = settings.BaudRate.ToString();
+        _chkDtrRts.Checked = settings.DtrRts;
+        _numRate.Value = settings.UpdateRateHz;
+        _numOffset.Value = settings.OffsetMs;
+        _cboCurve.SelectedIndex = Math.Max(0, Array.FindIndex(Curves, entry => entry.Curve == settings.Curve));
+
+        _chkAutoHome.Checked = settings.AutoHome;
+        _numHomeDelay.Value = settings.AutoHomeDelayMs / 1000m;
+        _numHomeDuration.Value = settings.AutoHomeDurationMs / 1000m;
+        _chkHomeDuringHolds.Checked = settings.AutoHomeDuringHolds;
+    }
+
+    private void LoadAxes(PlayerSettings settings) {
+        StopPreview();
+
+        foreach (AxisRow row in _axisRows) {
+            if (settings.Axes.Find(axis => axis.Axis == row.Axis.Axis) is not { } from) continue;
+
+            row.Enabled.Checked = from.Enabled;
+            row.Limits.SetLimits(from.Min, from.Max);
+            row.Rest.Value = from.Rest;
+            row.Scale.Value = from.Scale;
+            row.SpeedLimit.Value = from.SpeedLimit;
+            row.Offset.Value = from.OffsetMs;
+            row.Invert.Checked = from.Invert;
+        }
+
+        UpdatePreviewButtons();
+    }
+
+    private void LoadMotion(PlayerSettings settings) {
+        _chkMotionWithoutScript.Checked = settings.MotionWithoutScript;
+
+        foreach ((AxisRange axis, Label summary) in _motionSummaries) {
+            if (settings.Axes.Find(other => other.Axis == axis.Axis) is not { } from) continue;
+
+            axis.Motion = from.Motion.Clone();
+            summary.Text = MotionSummary(axis.Motion);
         }
     }
 
-    private void Save() {
-        _settings.VideoFolders = [.. _videoFolders.Folders];
-        _settings.ScriptFolders = [.. _scriptFolders.Folders];
-        _settings.IncludeSubfolders = _chkSubfolders.Checked;
-        _settings.CheckForChangesOnOpen = _chkCheckOnOpen.Checked;
-        _settings.AnimatedPreviews = _chkPreviews.Checked;
+    /// <summary>
+    /// Writes what the pages hold to <paramref name="settings"/>, and nothing else: the playlists, tags and
+    /// linked scripts in it may have changed since the pages were filled.
+    /// </summary>
+    public void ApplyTo(PlayerSettings settings) {
+        settings.VideoFolders = [.. _videoFolders.Folders];
+        settings.ScriptFolders = [.. _scriptFolders.Folders];
+        settings.IncludeSubfolders = _chkSubfolders.Checked;
+        settings.CheckForChangesOnOpen = _chkCheckOnOpen.Checked;
+        settings.AnimatedPreviews = _chkPreviews.Checked;
 
-        _settings.SerialPort = _cboPort.Text.Trim();
-        _settings.BaudRate = int.TryParse(_cboBaud.Text, out int baud) ? baud : PlayerSettings.DefaultBaudRate;
-        _settings.DtrRts = _chkDtrRts.Checked;
-        _settings.UpdateRateHz = (int)_numRate.Value;
-        _settings.OffsetMs = (int)_numOffset.Value;
+        settings.SerialPort = _cboPort.Text.Trim();
+        settings.BaudRate = int.TryParse(_cboBaud.Text, out int baud) ? baud : PlayerSettings.DefaultBaudRate;
+        settings.DtrRts = _chkDtrRts.Checked;
+        settings.UpdateRateHz = (int)_numRate.Value;
+        settings.OffsetMs = (int)_numOffset.Value;
 
-        _settings.Curve = Curves[Math.Max(0, _cboCurve.SelectedIndex)].Curve;
-        _settings.AutoHome = _chkAutoHome.Checked;
-        _settings.AutoHomeDelayMs = (int)(_numHomeDelay.Value * 1000);
-        _settings.AutoHomeDurationMs = (int)(_numHomeDuration.Value * 1000);
-        _settings.AutoHomeDuringHolds = _chkHomeDuringHolds.Checked;
-        _settings.MotionWithoutScript = _chkMotionWithoutScript.Checked;
+        settings.Curve = Curves[Math.Max(0, _cboCurve.SelectedIndex)].Curve;
+        settings.AutoHome = _chkAutoHome.Checked;
+        settings.AutoHomeDelayMs = (int)(_numHomeDelay.Value * 1000);
+        settings.AutoHomeDurationMs = (int)(_numHomeDuration.Value * 1000);
+        settings.AutoHomeDuringHolds = _chkHomeDuringHolds.Checked;
+        settings.MotionWithoutScript = _chkMotionWithoutScript.Checked;
 
         foreach (AxisRow row in _axisRows) {
             row.Axis.Enabled = row.Enabled.Checked;
@@ -274,7 +378,7 @@ public sealed class PlayerSettingsForm : Form
             row.Axis.Invert = row.Invert.Checked;
         }
 
-        _settings.Normalize();
+        settings.Axes = [.. _settings.Axes.Select(axis => axis.Clone())];
     }
 
     // --- Limit preview ---
@@ -296,7 +400,8 @@ public sealed class PlayerSettingsForm : Form
         UpdatePreviewButtons();
     }
 
-    private void StopPreview() {
+    /// <summary>Lets go of the device, if an axis is being tried out on it.</summary>
+    public void StopPreview() {
         _previewing?.Limits.StopPreview();
         _previewDevice?.StopPreview();
         _previewing = null;
@@ -317,22 +422,19 @@ public sealed class PlayerSettingsForm : Form
         }
     }
 
-    protected override void OnFormClosed(FormClosedEventArgs e) {
-        _deviceTimer.Stop();
+    /// <summary>To be called as the window closes. The pages themselves go with it.</summary>
+    public void Dispose() {
+        _thumbnails.Dispose();
+        _previews.Dispose();
+        _deviceTimer.Dispose();
         StopPreview();
-        base.OnFormClosed(e);
-    }
-
-    protected override void Dispose(bool disposing) {
-        if (disposing) _deviceTimer.Dispose();
-        base.Dispose(disposing);
     }
 
     private void EditMotion(AxisRange axis, string name, Label summary) {
         ScriptCurve curve = _cboCurve.SelectedIndex >= 0 ? Curves[_cboCurve.SelectedIndex].Curve : _settings.Curve;
 
         using var form = new MotionSettingsForm(axis.Motion, axis.Axis, name, curve, LearnPatternsAsync);
-        if (form.ShowDialog(this) != DialogResult.OK) return;
+        if (form.ShowDialog(summary.FindForm()) != DialogResult.OK) return;
 
         axis.Motion = form.Result;
         summary.Text = MotionSummary(axis.Motion);
@@ -396,6 +498,26 @@ public sealed class PlayerSettingsForm : Form
 
     // --- Layout helpers ---
 
+    private static TableLayoutPanel NewGrid() {
+        var grid = new TableLayoutPanel {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            ColumnCount = 2,
+            Padding = new Padding(0, 0, 20, 10)
+        };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SettingsForm.CaptionWidth));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        return grid;
+    }
+
+    private static Panel NewPage(TableLayoutPanel grid) {
+        var page = new Panel { AutoScroll = true };
+        page.Controls.Add(grid);
+
+        return page;
+    }
+
     private static void AddHeading(TableLayoutPanel grid, string text) {
         int row = grid.RowCount++;
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -418,6 +540,15 @@ public sealed class PlayerSettingsForm : Form
         grid.Controls.Add(new Label { Text = caption, AutoSize = true, Margin = new Padding(0, 8, 6, 0) }, 0, row);
         grid.Controls.Add(input, 1, row);
     }
+
+    /// <summary>A note across both columns, for the top of a page.</summary>
+    private static void AddWideHint(TableLayoutPanel grid, string text) => AddWideRow(grid, new Label {
+        Text = text,
+        AutoSize = true,
+        MaximumSize = new Size(860, 0),
+        ForeColor = Theme.MutedText,
+        Margin = new Padding(0, 6, 0, 14)
+    });
 
     /// <summary>A row across both columns, for one too wide to sit beside a caption.</summary>
     private static void AddWideRow(TableLayoutPanel grid, Control input) {
@@ -495,12 +626,4 @@ public sealed class PlayerSettingsForm : Form
     }
 
     private static Label AxisCaption(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(12, 15, 4, 0) };
-
-    private static Button NewButton(string caption, Color background) => new ThemeButton {
-        Text = caption,
-        AutoSize = true,
-        BackColor = background,
-        Margin = new Padding(6, 0, 0, 0),
-        Padding = new Padding(6, 0, 6, 0)
-    };
 }

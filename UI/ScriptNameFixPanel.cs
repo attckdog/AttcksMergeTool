@@ -9,7 +9,8 @@ namespace AttcksMergeTool.UI;
 /// <summary>
 /// The Bulk Operations tool: finds scripts whose names are close to a video with no script,
 /// such as one with "1080p" or "AV1" on the end, and renames them to match once checked. It
-/// also finds separate axis files and merges them into their main script.
+/// also finds separate axis files and merges them into their main script, other scripts for a video,
+/// and extra copies of videos.
 /// </summary>
 public sealed class ScriptNameFixPanel : UserControl
 {
@@ -26,6 +27,7 @@ public sealed class ScriptNameFixPanel : UserControl
 
     private readonly Func<AppSettings> _getSettings;
     private readonly Action<SceneScripts> _viewScript;
+    private readonly Action _libraryEdited;
 
     /// <summary>Asked for each time, because the options dialog replaces them wholesale.</summary>
     private AppSettings _settings => _getSettings();
@@ -38,6 +40,11 @@ public sealed class ScriptNameFixPanel : UserControl
     private readonly Button _btnFind = NewButton("Find Matches", Theme.PrimaryAction);
     private readonly Button _btnFindAxes = NewButton("Find Axis Files", Theme.PrimaryAction);
     private readonly Button _btnFindAlternates = NewButton("Find Alternates", Theme.PrimaryAction);
+    private readonly Button _btnFindDuplicates = NewButton("Find Duplicate Videos", Theme.PrimaryAction);
+
+    /// <summary>Shown while duplicates are removed: each is read in full first, which takes minutes for many.</summary>
+    private readonly Button _btnCancel = NewButton("Cancel", Theme.SecondaryAction);
+    private CancellationTokenSource? _removing;
     private readonly Button _btnHistory = NewButton("History...", Theme.SecondaryAction);
     private readonly Button _btnWarnings = NewButton("Warnings", Theme.SecondaryAction);
     private readonly Button _btnApply = NewButton("Rename Checked", Theme.PrimaryAction);
@@ -56,9 +63,9 @@ public sealed class ScriptNameFixPanel : UserControl
         BorderStyle = BorderStyle.FixedSingle
     };
 
-    private readonly ToolTip _toolTip = new() { AutoPopDelay = 15000, InitialDelay = 400 };
+    private readonly Tips _toolTip = new();
 
-    private enum ListMode { Rename, Merge, Alternates }
+    private enum ListMode { Rename, Merge, Alternates, Duplicates }
 
     /// <summary>What the list shows, and so what the button does with the checked rows.</summary>
     private ListMode _mode;
@@ -74,8 +81,9 @@ public sealed class ScriptNameFixPanel : UserControl
     /// <summary>Set while a row is double-clicked, which opens it rather than checking it.</summary>
     private bool _opening;
 
-    public ScriptNameFixPanel(Func<AppSettings> settings, Action<SceneScripts> viewScript) {
+    public ScriptNameFixPanel(Func<AppSettings> settings, Action<SceneScripts> viewScript, Action libraryEdited) {
         _getSettings = settings;
+        _libraryEdited = libraryEdited;
         _viewScript = viewScript;
         Dock = DockStyle.Fill;
 
@@ -104,7 +112,8 @@ public sealed class ScriptNameFixPanel : UserControl
             Text = "Works on many scripts at once. Nothing is changed until you check rows and click the last button." + Environment.NewLine
                    + "Find Matches: scripts named almost like a video that has none, to rename to match, or to copy if another video uses them." + Environment.NewLine
                    + "Find Axis Files: separate axis files, such as \"Scene.roll.funscript\", to merge into their main script." + Environment.NewLine
-                   + "Find Alternates: other scripts for a video that already has one, to pick from in the player.",
+                   + "Find Alternates: other scripts for a video that already has one, to pick from in the player." + Environment.NewLine
+                   + "Find Duplicate Videos: extra copies of the same video, to remove. Their other scripts become alternates of the one kept.",
             AutoSize = true,
             MaximumSize = new Size(LogicalToDeviceUnits(930), 0),
             ForeColor = Theme.MutedText,
@@ -135,7 +144,7 @@ public sealed class ScriptNameFixPanel : UserControl
         grid.SetColumnSpan(folders, 2);
 
         var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 2) };
-        actions.Controls.AddRange([_btnFind, _btnFindAxes, _btnFindAlternates, _btnCompare, _btnApply]);
+        actions.Controls.AddRange([_btnFind, _btnFindAxes, _btnFindAlternates, _btnFindDuplicates, _btnCompare, _btnApply, _btnCancel]);
 
         int subfoldersRow = grid.RowCount++;
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -166,14 +175,21 @@ public sealed class ScriptNameFixPanel : UserControl
         _btnFind.Click += async (_, _) => await FindAsync();
         _btnFindAxes.Click += async (_, _) => await FindAxesAsync();
         _btnFindAlternates.Click += async (_, _) => await FindAlternatesAsync();
+        _btnFindDuplicates.Click += async (_, _) => await FindDuplicatesAsync();
+        _btnCancel.Visible = false;
+        _btnCancel.Click += (_, _) => {
+            _btnCancel.Enabled = false;
+            _removing?.Cancel();
+        };
         _btnHistory.Click += async (_, _) => await ShowHistoryAsync();
         _btnWarnings.Click += (_, _) => ShowWarnings();
         _btnApply.Click += async (_, _) => await (_mode switch {
             ListMode.Merge => MergeAsync(),
             ListMode.Alternates => AddAlternatesAsync(),
+            ListMode.Duplicates => RemoveDuplicatesAsync(),
             _ => ApplyAsync()
         });
-        _btnCompare.Click += (_, _) => Compare();
+        _btnCompare.Click += (_, _) => CompareOrSwap();
         _btnApply.Enabled = false;
         _btnCompare.Enabled = false;
 
@@ -200,7 +216,7 @@ public sealed class ScriptNameFixPanel : UserControl
             Compare();
         };
         _list.ItemCheck += (_, e) => {
-            if (!_checking && _list.Items[e.Index].Tag is AxisMergeCandidate { Problem: not null }) e.NewValue = CheckState.Unchecked;
+            if (!_checking && _list.Items[e.Index].Tag is AxisMergeCandidate { Problem: not null } or DuplicateCandidate { Problem: not null }) e.NewValue = CheckState.Unchecked;
 
             // The list checks a row that is double-clicked anywhere on it.
             if (_opening && !_checking) e.NewValue = e.CurrentValue;
@@ -215,6 +231,9 @@ public sealed class ScriptNameFixPanel : UserControl
         _toolTip.SetToolTip(_btnCompare, "Plays the selected video over the suggested script, with the length of each, to check that they match. Double-clicking a row does the same.");
         _toolTip.SetToolTip(_btnFindAxes, "Lists the scripts with separate axis files. Nothing is changed until you click Merge Checked.");
         _toolTip.SetToolTip(_btnFindAlternates, "Lists scripts that look like another version, such as by another author, of one a video has. No file is changed.");
+        _toolTip.SetToolTip(_btnFindDuplicates, "Lists videos that are the same file, byte for byte. Nothing is removed until you click Remove Checked.");
+        _toolTip.SetToolTip(_btnCancel, "Stops after what is being checked now. Those already removed stay removed.");
+        _toolTip.SetToolTip(_chkSubfolders, "Searches every folder under those listed, not just their top level.");
         _toolTip.SetToolTip(_btnHistory, "What has been done here, run by run, with a way to undo it.");
         _toolTip.SetToolTip(_btnWarnings, "Axis files that are missing their main script, or could not be placed.");
         _toolTip.SetToolTip(_btnApply, "Changes the checked scripts. Each change is kept in History, where it can be undone.");
@@ -241,7 +260,7 @@ public sealed class ScriptNameFixPanel : UserControl
         Theme.StyleMenu(menu);
 
         var compare = new ToolStripMenuItem("Compare...");
-        compare.Click += (_, _) => Compare();
+        compare.Click += (_, _) => CompareOrSwap();
 
         var video = new ToolStripMenuItem("Show Video in Folder");
         var script = new ToolStripMenuItem("Show Script in Folder");
@@ -259,20 +278,29 @@ public sealed class ScriptNameFixPanel : UserControl
             foreach (ListViewItem row in _list.Items) row.Checked = false;
         };
 
-        menu.Items.AddRange([compare, new ToolStripSeparator(), video, script, new ToolStripSeparator(), uncheck]);
+        // Only for duplicates, where every row is as sure as the next.
+        var check = new ToolStripMenuItem("Check All");
+        check.Click += (_, _) => {
+            foreach (ListViewItem row in _list.Items) row.Checked = true;
+        };
+
+        menu.Items.AddRange([compare, new ToolStripSeparator(), video, script, new ToolStripSeparator(), check, uncheck]);
         menu.Opening += (_, e) => {
             e.Cancel = SelectedFiles is null;
             compare.Text = _btnCompare.Text;
             video.Enabled = SelectedFiles?.Video is not null;
+            check.Visible = _mode == ListMode.Duplicates;
+            script.Text = _mode == ListMode.Duplicates ? "Show Kept Video in Folder" : "Show Script in Folder";
         };
 
         return menu;
     }
 
-    /// <summary>The selected row's script, and its video if it has one.</summary>
+    /// <summary>The selected row's script, and its video if it has one. For a duplicate, the video kept and the one removed.</summary>
     private (string Script, string? Video)? SelectedFiles => _list.SelectedItems.Count == 0 ? null : _list.SelectedItems[0].Tag switch {
         NameFixCandidate rename => (rename.ScriptPath, rename.VideoPaths[0]),
         AxisMergeCandidate merge => (merge.MainPath, merge.VideoPaths.FirstOrDefault()),
+        DuplicateCandidate duplicate => (duplicate.Keep.VideoPath, duplicate.Remove.VideoPath),
         _ => null
     };
 
@@ -496,7 +524,7 @@ public sealed class ScriptNameFixPanel : UserControl
         UpdateCompare();
 
         int count = _list.CheckedItems.Count;
-        string action = _mode switch { ListMode.Merge => "Merge Checked", ListMode.Alternates => "Add Checked", _ => "Rename Checked" };
+        string action = _mode switch { ListMode.Merge => "Merge Checked", ListMode.Alternates => "Add Checked", ListMode.Duplicates => "Remove Checked", _ => "Rename Checked" };
         _btnApply.Text = count > 0 ? $"{action} ({count})" : action;
         _btnApply.Enabled = count > 0 && !_busy;
     }
@@ -599,6 +627,193 @@ public sealed class ScriptNameFixPanel : UserControl
             Theme.ForLogLevel(LogLevel.Success));
     }
 
+    // --- Duplicate videos ---
+
+    private IReadOnlyList<DuplicateGroup> _duplicates = [];
+
+    /// <summary>The one to keep in each group: the first, unless the user picked another.</summary>
+    private readonly Dictionary<DuplicateGroup, PlayerItem> _keep = [];
+
+    private string[] LibraryFolders => [.. _settings.NameFix.VideoFolders, .. _settings.NameFix.ScriptFolders, .. _settings.Player.VideoFolders, .. _settings.Player.ScriptFolders];
+
+    private async Task FindDuplicatesAsync() {
+        SaveSettings();
+
+        if (_settings.NameFix.VideoFolders.Count == 0) {
+            SetStatus("Add a video folder first.", Theme.ForLogLevel(LogLevel.Warning));
+            return;
+        }
+
+        ScriptNameFixSettings fix = _settings.NameFix.Clone();
+        PlayerSettings player = _settings.Player.Clone();
+        IReadOnlyCollection<string> extensions = _settings.VideoExtensions;
+
+        SetBusy(true, "Looking for videos that are the same...");
+
+        try {
+            DuplicatePlan plan = await Task.Run(() => DuplicateVideoFinder.FindAsync(fix, player, extensions));
+            SetMode(ListMode.Duplicates, []);
+            _duplicates = plan.Groups;
+            _keep.Clear();
+            FillDuplicates(chosen: []);
+
+            // The user means the whole library, and these folders may be only a part of it.
+            string[] unsearched = [.. player.VideoFolders.Where(folder => !DuplicateVideoFinder.IsInside(folder, fix.VideoFolders))];
+            int copies = plan.Groups.Sum(group => group.Videos.Count - 1);
+            string missing = plan.MissingFolders.Count > 0 ? $" Not found: {string.Join(", ", plan.MissingFolders)}." : string.Empty;
+            SetStatus((copies == 0
+                    ? "No two videos are the same."
+                    : $"{copies:N0} extra cop{(copies == 1 ? "y" : "ies")} of {plan.Groups.Count:N0} video{(plan.Groups.Count == 1 ? "" : "s")}, "
+                      + $"{SizeOf(plan.Groups.Sum(group => (group.Videos.Count - 1) * group.Bytes))} in all. Check the ones to remove.") + missing
+                + (unsearched.Length > 0 ? $" Not searched, but in your library: {string.Join(", ", unsearched)}. Add it to the video folders to include it." : string.Empty),
+                plan.MissingFolders.Count + unsearched.Length > 0 ? Theme.ForLogLevel(LogLevel.Warning) : Theme.MutedText);
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            SetStatus($"Could not read the folders: {ex.Message}", Theme.ForLogLevel(LogLevel.Error));
+        } finally {
+            SetBusy(false);
+        }
+    }
+
+    private static string SizeOf(long bytes) => bytes >= 1L << 30 ? $"{bytes / (double)(1L << 30):0.0} GB" : $"{bytes / (double)(1L << 20):0} MB";
+
+    /// <summary>A video's name, with the folder it is in when the other has the same name.</summary>
+    private static string NameIn(PlayerItem video, PlayerItem other) => string.Equals(video.Name, other.Name, StringComparison.OrdinalIgnoreCase)
+        ? $"{video.Name}  (in {Path.GetDirectoryName(video.VideoPath)})"
+        : video.Name;
+
+    private PlayerItem KeptOf(DuplicateGroup group) => _keep.GetValueOrDefault(group, group.Videos[0]);
+
+    private void FillDuplicates(HashSet<string> chosen) {
+        _checking = true;
+        _list.BeginUpdate();
+        _list.Items.Clear();
+
+        foreach (DuplicateGroup group in _duplicates) {
+            PlayerItem keep = KeptOf(group);
+
+            foreach (DuplicateCandidate candidate in DuplicateVideoFinder.Plan(group, keep, group.Videos.Where(video => video != keep), _settings.Player, LibraryFolders)) {
+                string scripts = candidate.Alternates.Count switch {
+                    0 => candidate.Remove.Versions.Count == 0 ? "No script" : "Same script",
+                    1 => "Adds 1 alternate",
+                    int count => $"Adds {count} alternates"
+                };
+
+                var row = new ListViewItem([NameIn(candidate.Remove, keep), NameIn(keep, candidate.Remove), candidate.Warnings.Count > 0 ? $"\u26A0 {scripts}" : scripts, candidate.Problem is null ? SizeOf(group.Bytes) : "Blocked"]) {
+                    Tag = candidate,
+                    UseItemStyleForSubItems = false,
+                    Checked = candidate.Problem is null && chosen.Contains(candidate.Remove.VideoPath),
+                    ToolTipText = string.Join(Environment.NewLine, [
+                        .. candidate.Problem is { } problem ? [problem, string.Empty] : Array.Empty<string>(),
+                        .. candidate.Warnings.Count > 0 ? [.. candidate.Warnings, string.Empty] : Array.Empty<string>(),
+                        "Remove:", $"    {candidate.Remove.VideoPath}",
+                        .. candidate.Scripts.Select(path => $"    + {Path.GetFileName(path)}, which the kept video has the same of"),
+                        "Keep:", $"    {keep.VideoPath}",
+                        .. candidate.Alternates.Count > 0 ? ["Added to it as alternates:", .. candidate.Alternates.Select(path => $"    {path}")] : Array.Empty<string>()
+                    ])
+                };
+
+                row.SubItems[MatchColumn].ForeColor = candidate.Warnings.Count > 0 ? Theme.ForLogLevel(LogLevel.Warning) : candidate.Alternates.Count > 0 ? Theme.Success : Theme.MutedText;
+                if (candidate.Problem is not null) row.SubItems[ActionColumn].ForeColor = Theme.MissingValue;
+                _list.Items.Add(row);
+            }
+        }
+
+        _list.EndUpdate();
+        _checking = false;
+        UpdateApply();
+    }
+
+    /// <summary>Keeps the video of the selected row, and removes the one it was to give way to.</summary>
+    private void KeepOther() {
+        if (_busy || _list.SelectedItems.Count == 0 || _list.SelectedItems[0].Tag is not DuplicateCandidate candidate) return;
+
+        HashSet<string> chosen = [.. _list.CheckedItems.Cast<ListViewItem>().Select(row => ((DuplicateCandidate)row.Tag!).Remove.VideoPath)];
+        int top = _list.SelectedIndices[0];
+
+        // The choice was about the pair, so it goes with the row.
+        if (chosen.Remove(candidate.Remove.VideoPath)) chosen.Add(candidate.Keep.VideoPath);
+
+        _keep[candidate.Group] = candidate.Remove;
+        FillDuplicates(chosen);
+
+        ListViewItem? now = _list.Items.Cast<ListViewItem>().FirstOrDefault(row => ((DuplicateCandidate)row.Tag!).Remove == candidate.Keep) ?? _list.Items[Math.Min(top, _list.Items.Count - 1)];
+        now.Selected = true;
+        now.Focused = true;
+        now.EnsureVisible();
+    }
+
+    private void CompareOrSwap() {
+        if (_mode == ListMode.Duplicates) KeepOther();
+        else Compare();
+    }
+
+    private async Task RemoveDuplicatesAsync() {
+        // Worked out again for just those checked: one left alone keeps its scripts to itself.
+        List<DuplicateCandidate> chosen = [.. _list.CheckedItems.Cast<ListViewItem>().Select(row => (DuplicateCandidate)row.Tag!)
+            .GroupBy(candidate => candidate.Group)
+            .SelectMany(group => DuplicateVideoFinder.Plan(group.Key, KeptOf(group.Key), group.Select(candidate => candidate.Remove), _settings.Player, LibraryFolders))
+            .Where(candidate => candidate.Problem is null)];
+        if (chosen.Count == 0) return;
+
+        int alternates = chosen.Sum(candidate => candidate.Alternates.Count);
+        string list = string.Join(Environment.NewLine, chosen.Take(12).Select(candidate => $"  {NameIn(candidate.Remove, candidate.Keep)}  (keeps {NameIn(candidate.Keep, candidate.Remove)})"))
+                      + (chosen.Count > 12 ? $"{Environment.NewLine}  ...and {chosen.Count - 12} more" : string.Empty);
+        string holding = string.Join(Environment.NewLine, chosen.Select(candidate => $"  {candidate.Holding}").Distinct(StringComparer.OrdinalIgnoreCase));
+
+        if (MessageBox.Show(FindForm(),
+                $"This will take {chosen.Count} extra cop{(chosen.Count == 1 ? "y" : "ies")} ({SizeOf(chosen.Sum(candidate => candidate.Group.Bytes))}) out of your library:{Environment.NewLine}{Environment.NewLine}{list}"
+                + (alternates > 0 ? $"{Environment.NewLine}{Environment.NewLine}{alternates} different script{(alternates == 1 ? "" : "s")} will be added to the kept videos as alternates." : string.Empty)
+                + $"{Environment.NewLine}{Environment.NewLine}They are moved, not deleted, to:{Environment.NewLine}{holding}"
+                + $"{Environment.NewLine}{Environment.NewLine}To free the space, delete that folder yourself once you are happy. Until then you can undo this from History. "
+                + "Each copy is compared in full first, which can take several minutes.",
+                "Remove Duplicate Videos", MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.OK) {
+            return;
+        }
+
+        string run = OperationHistory.NewRun(HistoryRoot);
+        var failures = new List<string>();
+        int removed = 0, number = 0;
+        using var cancel = new CancellationTokenSource();
+        _removing = cancel;
+        SetBusy(true);
+        _btnCancel.Enabled = true;
+        _btnCancel.Visible = true;
+
+        try {
+            foreach (DuplicateCandidate candidate in chosen) {
+                number++;
+                SetStatus($"Checking and removing {number:N0} of {chosen.Count:N0}: {candidate.Remove.Name}", Theme.MutedText);
+
+                try {
+                    await Task.Run(() => DuplicateVideoFinder.RemoveAsync(candidate, run, number, cancel.Token));
+                    removed++;
+
+                    try {
+                        DuplicateVideoFinder.TakeOver(candidate, _settings.Player, run, number);
+                    } finally {
+                        // At once, so that nothing saves the lists as they were over it.
+                        _libraryEdited();
+                    }
+                } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                    failures.Add($"{candidate.Remove.Name}: {ex.Message}");
+                }
+            }
+        } catch (OperationCanceledException) {
+            // Those done so far stay done, and are in the history.
+        } finally {
+            _removing = null;
+            _btnCancel.Visible = false;
+            SetBusy(false);
+            ChangedFiles |= removed > 0;
+        }
+
+        if (failures.Count > 0) ShowText("Remove Duplicate Videos", "These had a problem:", failures);
+
+        await FindDuplicatesAsync();
+        SetStatus($"Removed {removed:N0} extra cop{(removed == 1 ? "y" : "ies")}{(cancel.IsCancellationRequested ? " before you cancelled" : string.Empty)}. " + _lblStatus.Text,
+            Theme.ForLogLevel(failures.Count > 0 ? LogLevel.Warning : LogLevel.Success));
+    }
+
     // --- History ---
 
     private static string HistoryRoot => OperationHistory.DefaultRoot;
@@ -625,17 +840,25 @@ public sealed class ScriptNameFixPanel : UserControl
 
         // What is listed was found before the undo.
         ChangedFiles = true;
+        _libraryEdited();
         _list.Items.Clear();
         UpdateApply();
-        SetStatus("Undone. Search again to see the scripts as they are now.", Theme.MutedText);
+        SetStatus("Undone. Search again to see things as they are now.", Theme.MutedText);
     }
 
     // --- Merging axis files ---
 
     private void SetMode(ListMode mode, IReadOnlyList<string> warnings) {
         _mode = mode;
-        _list.Columns[MatchColumn].Text = _merging ? "Axis files" : "Match";
-        _btnCompare.Text = _merging ? "View Script..." : "Compare...";
+        bool duplicates = mode == ListMode.Duplicates;
+        _list.Columns[VideoColumn].Text = duplicates ? "Remove" : "Video";
+        _list.Columns[ScriptColumn].Text = duplicates ? "Keep" : "Script";
+        _list.Columns[MatchColumn].Text = duplicates ? "Scripts" : _merging ? "Axis files" : "Match";
+        _list.Columns[ActionColumn].Text = duplicates ? "Size" : "Action";
+        _btnCompare.Text = duplicates ? "Keep the Other" : _merging ? "View Script..." : "Compare...";
+        _toolTip.SetToolTip(_btnCompare, duplicates
+            ? "Keeps the selected row's video, and removes the other one instead."
+            : "Plays the selected video over the suggested script, with the length of each, to check that they match. Double-clicking a row does the same.");
 
         _warnings = warnings;
         _btnWarnings.Text = $"Warnings ({warnings.Count:N0})...";
@@ -799,6 +1022,7 @@ public sealed class ScriptNameFixPanel : UserControl
         _btnFind.Enabled = !busy;
         _btnFindAxes.Enabled = !busy;
         _btnFindAlternates.Enabled = !busy;
+        _btnFindDuplicates.Enabled = !busy;
         _btnHistory.Enabled = !busy;
         _btnWarnings.Enabled = !busy;
         _list.Enabled = !busy;

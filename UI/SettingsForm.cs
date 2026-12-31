@@ -5,71 +5,98 @@ using AttcksMergeTool.Services;
 namespace AttcksMergeTool.UI;
 
 /// <summary>
-/// The settings dialog. Edits a copy of the caller's <see cref="AppSettings"/> and exposes it
-/// as <see cref="Result"/> once OK is pressed, so Cancel really does cancel and the caller
-/// owns the decision to persist.
+/// Every setting of the app, on pages picked from the left. Nothing changes until OK is pressed and
+/// the caller asks for the edits with <see cref="ApplyTo"/>, so Cancel really does cancel.
 /// </summary>
-public sealed partial class OptionsForm : Form
+public sealed partial class SettingsForm : Form
 {
-    /// <summary>Position of the Encoding page in the category rail, for jumping to a bad value.</summary>
-    private const int EncodingPageIndex = 1;
+    private readonly PlayerSettingsPages _player;
 
-    private readonly AppSettings _settings;
+    /// <summary>Whether the merging pages can be edited, which they cannot while a tool works from them.</summary>
+    private readonly bool _mergingEditable;
 
     /// <summary>Set while a pack is being sorted, which the dialog must not close under.</summary>
     private bool _sorting;
 
-    public OptionsForm(AppSettings settings) {
-        _settings = settings.Clone();
+    /// <param name="page">The page to open on.</param>
+    /// <param name="mergingEditable">False while a merge or another tool is running.</param>
+    /// <param name="device">The connected device, or null while there is none.</param>
+    /// <param name="thumbnails">Makes the library's pictures again. It works at once, and goes on after this closes.</param>
+    /// <param name="previews">The same for the moving previews.</param>
+    public SettingsForm(AppSettings settings, SettingsPage page, bool mergingEditable, Func<DeviceSync?> device, ThumbnailRemaker thumbnails, ThumbnailRemaker previews) {
+        _mergingEditable = mergingEditable;
+        _player = new PlayerSettingsPages(settings.Player, settings.VideoExtensions, device, thumbnails, previews);
 
         BuildUi();
-        LoadFrom(_settings);
-        SuggestSortFolders(_settings.AudioFolder);
+        LoadPaths(settings);
+        LoadEncoding(settings);
+        LoadMerge(settings);
+        LoadApplication(settings);
+        SuggestSortFolders(settings.AudioFolder);
+        _categories.SelectedIndex = (int)page;
 
         FormClosing += (_, e) => {
             if (!_sorting) return;
 
             e.Cancel = true;
-            SetSortStatus("Wait for the sort to finish before closing Options.", Theme.ForLogLevel(LogLevel.Warning));
+            SetSortStatus("Wait for the sort to finish before closing Settings.", Theme.ForLogLevel(LogLevel.Warning));
         };
     }
 
+    /// <summary>The page that is open.</summary>
+    public SettingsPage Page => (SettingsPage)Math.Max(0, _categories.SelectedIndex);
+
     /// <summary>
-    /// The edited settings. Only meaningful once <see cref="Form.ShowDialog()"/> returned
-    /// <see cref="DialogResult.OK"/>; on Cancel this is the untouched copy.
+    /// Writes the edits to <paramref name="settings"/>, once <see cref="Form.ShowDialog()"/> returned
+    /// <see cref="DialogResult.OK"/>. Only what is on the pages is touched: the rest, such as playlists,
+    /// may have changed while this was open.
     /// </summary>
-    public AppSettings Result => _settings;
+    public void ApplyTo(AppSettings settings) {
+        _player.ApplyTo(settings.Player);
+        if (_mergingEditable) ApplyMergingTo(settings);
+
+        settings.Normalize();
+    }
 
     // --- Event handlers ---
 
     private void Categories_SelectedIndexChanged(object? sender, EventArgs e) {
         for (int i = 0; i < _pages.Count; i++) {
-            _pages[i].Visible = i == _categories.SelectedIndex;
+            _pages[i].Panel.Visible = i == _categories.SelectedIndex;
         }
+
+        // The device would go on following a marker that is out of sight.
+        _player.StopPreview();
+        _btnDefaults.Visible = _categories.SelectedIndex >= 0 && _pages[_categories.SelectedIndex] is { Reset: not null };
     }
 
     private void BtnOk_Click(object? sender, EventArgs e) {
         // The numeric and combo inputs cannot hold a bad value, but the free-text ones can, and
         // a bad resolution would not surface until ffmpeg rejected the whole encode.
-        if (!TryValidateResolution()) return;
-
-        ApplyTo(_settings);
-        _settings.Normalize();
+        if (_mergingEditable && !TryValidateResolution()) return;
 
         DialogResult = DialogResult.OK;
         Close();
     }
 
     private void BtnDefaults_Click(object? sender, EventArgs e) {
+        if (_pages[_categories.SelectedIndex] is not { Reset: { } reset } page) return;
+
+        string kept = Page switch {
+            SettingsPage.Library => " Your folders are kept.",
+            SettingsPage.Device => " The COM port is kept.",
+            _ => string.Empty
+        };
+
         DialogResult confirmation = MessageBox.Show(
             this,
-            "Reset every option on every page back to its default?",
+            $"Reset the {page.Caption} page to its defaults?{kept}",
             "Restore Defaults",
             MessageBoxButtons.YesNo,
             MessageBoxIcon.Question);
 
         // Only the controls are reset; nothing is written until OK, so this stays undoable.
-        if (confirmation == DialogResult.Yes) LoadFrom(new AppSettings());
+        if (confirmation == DialogResult.Yes) reset();
     }
 
     private bool TryValidateResolution() {
@@ -81,11 +108,11 @@ public sealed partial class OptionsForm : Form
         MessageBox.Show(
             this,
             "The target resolution must be written as width:height, for example 1920:1080.",
-            "Options",
+            "Settings",
             MessageBoxButtons.OK,
             MessageBoxIcon.Warning);
 
-        _categories.SelectedIndex = EncodingPageIndex;
+        _categories.SelectedIndex = (int)SettingsPage.Encoding;
         _txtTargetResolution.Focus();
         _txtTargetResolution.SelectAll();
 
@@ -252,8 +279,13 @@ public sealed partial class OptionsForm : Form
         _txtSortDestination.Text = Path.Combine(library, AudioSorter.DefaultFolderName);
     }
 
-    /// <summary>Opens <paramref name="url"/> in the default browser.</summary>
+    /// <summary>Opens <paramref name="url"/> in the default browser, or in Explorer when it is a folder.</summary>
     private void OpenLink(string url) {
+        if (Path.IsPathFullyQualified(url) && !Directory.Exists(url)) {
+            MessageBox.Show(this, "There is nothing there yet.", "Settings", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
         try {
             // Shell execute, because a URL is not something to run - the shell hands it to
             // whatever browser is registered for it.
@@ -263,7 +295,7 @@ public sealed partial class OptionsForm : Form
             MessageBox.Show(
                 this,
                 $"Could not open {url}: {ex.Message}",
-                "Options",
+                "Settings",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning);
         }
@@ -271,7 +303,7 @@ public sealed partial class OptionsForm : Form
 
     /// <summary>The GPL text embedded from the repository's LICENSE file.</summary>
     private static string ReadLicenseText() {
-        using Stream? stream = typeof(OptionsForm).Assembly.GetManifestResourceStream(LicenseResourceName);
+        using Stream? stream = typeof(SettingsForm).Assembly.GetManifestResourceStream(LicenseResourceName);
 
         if (stream is null) return $"The license text is missing from this build. See {LicenseUrl}";
 
@@ -281,8 +313,10 @@ public sealed partial class OptionsForm : Form
         return reader.ReadToEnd().ReplaceLineEndings("\r\n");
     }
 
-    /// <summary>The version without the "+commit" suffix the SDK appends to it.</summary>
-    private static string DisplayVersion() => Application.ProductVersion.Split('+')[0];
+    /// <summary>The version, with the start of the commit it was built from, which is what tells two builds apart.</summary>
+    private static string DisplayVersion() => Application.ProductVersion.Split('+') is [var version, { Length: >= 7 } commit, ..]
+        ? $"{version} (build {commit[..7]})"
+        : Application.ProductVersion;
 
     private static string ExistingFolder(string path) {
         try {
@@ -296,7 +330,7 @@ public sealed partial class OptionsForm : Form
 
     // --- Settings to controls and back ---
 
-    private void LoadFrom(AppSettings settings) {
+    private void LoadPaths(AppSettings settings) {
         _txtAudioFolder.Text = settings.AudioFolder;
         _chkIncludeSubfolders.Checked = settings.IncludeInputSubfolders;
         _txtTempFolder.Text = settings.TempFolder;
@@ -306,6 +340,10 @@ public sealed partial class OptionsForm : Form
         _txtFfmpegPath.Text = settings.FfmpegPath;
         _txtFfprobePath.Text = settings.FfprobePath;
 
+        SetToolStatus(string.Empty, Theme.MutedText);
+    }
+
+    private void LoadEncoding(AppSettings settings) {
         _chkNvenc.Checked = settings.UseNvenc;
         _chkAv1.Checked = settings.UseAv1;
         _txtTargetResolution.Text = settings.TargetResolution;
@@ -319,27 +357,29 @@ public sealed partial class OptionsForm : Form
         _txtAudioBitrate.Text = settings.AudioBitrate;
         _numAudioChannels.Value = Clamp(_numAudioChannels, settings.AudioChannels);
         _numAudioSampleRate.Value = Clamp(_numAudioSampleRate, settings.AudioSampleRate);
+    }
 
+    private void LoadMerge(AppSettings settings) {
         _txtOutputName.Text = settings.OutputName;
         _chkTransitionGaps.Checked = settings.InsertTransitionGaps;
         _numMaxAxisSpeed.Value = Clamp(_numMaxAxisSpeed, settings.MaxAxisSpeed);
         _chkCreditsSlides.Checked = settings.AddCreditsSlides;
         _txtVideoExtensions.Text = string.Join(", ", settings.VideoExtensions);
-
-        _chkRememberBounds.Checked = settings.RememberWindowBounds;
         _chkSkipUnscripted.Checked = settings.SkipVideosWithoutScripts;
+    }
+
+    private void LoadApplication(AppSettings settings) {
+        _chkRememberBounds.Checked = settings.RememberWindowBounds;
         _chkRefreshOnLaunch.Checked = settings.RefreshInputOnLaunch;
         _chkWarnOverwrite.Checked = settings.WarnBeforeOverwrite;
         _numLogFontSize.Value = Clamp(_numLogFontSize, (int)Math.Round(settings.LogFontSize));
-
-        SetToolStatus(string.Empty, Theme.MutedText);
     }
 
     /// <summary>
     /// Writes the controls back. The window bounds and the input folder are deliberately not
     /// touched - they are owned by the main window.
     /// </summary>
-    private void ApplyTo(AppSettings settings) {
+    private void ApplyMergingTo(AppSettings settings) {
         settings.AudioFolder = _txtAudioFolder.Text;
         settings.IncludeInputSubfolders = _chkIncludeSubfolders.Checked;
         settings.TempFolder = _txtTempFolder.Text;
@@ -398,8 +438,11 @@ public sealed partial class OptionsForm : Form
     private static string Selected(ComboBox combo) => combo.SelectedItem as string ?? string.Empty;
 
     protected override void Dispose(bool disposing) {
-        // ToolTip is a component, not a child control, so the form will not collect it.
-        if (disposing) _toolTip.Dispose();
+        // Not child controls, so the form will not collect them.
+        if (disposing) {
+            _toolTip.Dispose();
+            _player.Dispose();
+        }
 
         base.Dispose(disposing);
     }
