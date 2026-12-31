@@ -64,6 +64,15 @@ internal sealed class ThumbnailLoader : IDisposable
         return null;
     }
 
+    /// <summary>Drops the video's picture from memory, as there is a new one on disk, and has it drawn again.</summary>
+    public void Refresh(string video) {
+        if (_disposed || !_images.Remove(video, out Image? old)) return;
+
+        old?.Dispose();
+        _asked.Remove(video);
+        Loaded?.Invoke(video);
+    }
+
     /// <summary>Makes the pictures these videos do not have yet, one at a time, in the background.</summary>
     public void Fill(IReadOnlyList<(string Video, FileStamp? Stamp, int? DurationMs)> videos) {
         _filling?.Cancel();

@@ -124,6 +124,13 @@ public sealed class AudioFolderPickerForm : Form
         var open = NewButton("Open Audio Folder", Theme.SecondaryAction);
         open.Click += (_, _) => _openFolder();
 
+        var tips = new Tips();
+        Disposed += (_, _) => tips.Dispose();
+        tips.SetToolTip(_txtFilter, "Shows only folders with this in their name or path. What is ticked stays ticked.");
+        tips.SetToolTip(clear, "Unticks every folder.");
+        tips.SetToolTip(rescan, "Looks in the audio folder again for clips added since.");
+        tips.SetToolTip(open, "Opens the audio folder in Explorer, to add voice packs to.");
+
         AcceptButton = ok;
         CancelButton = cancel;
 

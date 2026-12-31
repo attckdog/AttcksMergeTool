@@ -34,6 +34,9 @@ public sealed class ScriptViewerPanel : Panel
             AutoSize = true,
             Margin = new Padding(0, 4, 4, 4)
         };
+        var tips = new Tips();
+        Disposed += (_, _) => tips.Dispose();
+        tips.SetToolTip(open, "Opens a funscript, or a video to show its script. You can also drop a file here.");
         open.Click += async (_, _) => await BrowseAsync();
 
         var bar = new FlowLayoutPanel {

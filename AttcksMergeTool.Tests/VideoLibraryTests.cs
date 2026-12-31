@@ -236,6 +236,67 @@ public sealed class ThumbnailStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Making_them_again_replaces_pictures_and_retries_failures_but_keeps_what_cannot_be_replaced() {
+        string[] videos = [.. new[] { "A.mp4", "B.mp4", "C.mp4" }.Select(name => _workspace.WriteVideo(name))];
+        ThumbnailStore store = NewStore();
+        string round = "old", broken = "B.mp4";
+        _runner.Respond = call => {
+            if (!call.Arguments.Any(argument => argument.EndsWith(broken, StringComparison.Ordinal))) File.WriteAllText(call.Arguments[^1], round);
+            return string.Empty;
+        };
+        foreach (string video in videos) await store.EnsureAsync(video, null, 100_000);
+
+        (round, broken) = ("new", "C.mp4");
+        using var remaker = new ThumbnailRemaker(store, () => [.. videos.Select(video => (video, (FileStamp?)null, (int?)100_000))], () => false);
+        string? said = null;
+        remaker.Finished += text => said = text;
+        await remaker.StartAsync();
+
+        Assert.Equal(["new", "new", "old"], videos.Select(video => File.ReadAllText(store.PathOf(video, null))));
+        Assert.Equal("Made 2 thumbnails. 1 could not be made.", said);
+        Assert.False(remaker.Running);
+        Assert.Equal(3, Directory.GetFiles(_workspace.Path("thumbs")).Length);
+    }
+
+    [Fact]
+    public async Task Making_previews_again_does_the_missing_ones_first_and_leaves_pictures_alone() {
+        string[] videos = [.. new[] { "A.mp4", "B.mp4" }.Select(name => _workspace.WriteVideo(name))];
+        ThumbnailStore store = NewStore();
+        string round = "old";
+        _runner.Respond = call => {
+            File.WriteAllText(call.Arguments[^1], round);
+            return string.Empty;
+        };
+        await store.EnsureAsync(videos[0], null, 100_000);
+        await store.EnsurePreviewAsync(videos[0], null, 100_000);
+
+        round = "new";
+        using var remaker = new ThumbnailRemaker(store, () => [.. videos.Select(video => (video, (FileStamp?)null, (int?)100_000))], () => false, previews: true);
+        await remaker.StartAsync();
+
+        Assert.Equal(["new", "new"], videos.Select(video => File.ReadAllText(store.PreviewPathOf(video, null))));
+        Assert.Equal("old", File.ReadAllText(store.PathOf(videos[0], null)));
+        Assert.Contains(videos[1], _runner.Invocations[2].Arguments);
+        Assert.Contains(videos[0], _runner.Invocations[3].Arguments);
+        Assert.Equal("Made 2 previews.", remaker.Status);
+    }
+
+    [Fact]
+    public async Task Making_them_again_waits_while_held_and_can_be_stopped() {
+        string video = _workspace.WriteVideo("A.mp4");
+        using var remaker = new ThumbnailRemaker(NewStore(), () => [(video, null, 100_000)], () => true);
+
+        Task run = remaker.StartAsync();
+        Assert.True(remaker.Running);
+        remaker.Stop();
+        await run.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.False(remaker.Running);
+        Assert.Equal("Stopped after 0 of 1.", remaker.Status);
+        Assert.Empty(_runner.Invocations);
+    }
+
+    [Fact]
     public void A_changed_video_gets_another_picture() {
         ThumbnailStore store = NewStore();
         Assert.NotEqual(store.PathOf("a", new FileStamp(1, 2)), store.PathOf("a", new FileStamp(1, 3)));
@@ -250,6 +311,18 @@ public sealed class ThumbnailStoreTests : IDisposable
         Assert.Null(await store.EnsureAsync(video, null, 100_000));
         Assert.Null(await store.EnsureAsync(video, null, 100_000));
         Assert.Equal(2, _runner.Invocations.Count);
+    }
+
+    [Fact]
+    public async Task A_video_shorter_than_it_says_gets_a_picture_of_its_start() {
+        string video = _workspace.WriteVideo("A.mp4");
+        _runner.Respond = call => {
+            if (SecondsOf(call) == "20") throw new ExternalToolException("ffmpeg", -22, "nothing was written");
+            File.WriteAllText(call.Arguments[^1], "start");
+            return string.Empty;
+        };
+
+        Assert.Equal("start", File.ReadAllText((await NewStore().EnsureAsync(video, null, 100_000))!));
     }
 
     [Theory]

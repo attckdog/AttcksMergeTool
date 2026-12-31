@@ -9,7 +9,7 @@ namespace AttcksMergeTool.UI;
 public sealed partial class MergeView
 {
     // Top toolbar. The encoding switches used to live here; they are settings now, so they
-    // sit in OptionsForm where they persist instead of resetting on every launch.
+    // sit in SettingsForm where they persist instead of resetting on every launch.
     private readonly TextBox _txtOutputName = new() { Text = MergeOptions.DefaultOutputName, Width = 200, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(0, 0, 10, 0) };
     private readonly Button _btnStart = new ThemeButton { Text = "Start Merge", AutoSize = true };
     private readonly Button _btnMergeScript = new ThemeButton { Text = "Merge Funscript Only", AutoSize = true };
@@ -98,12 +98,7 @@ public sealed partial class MergeView
     private readonly RichTextBox _txtLog = new() { Dock = DockStyle.Fill, ForeColor = Theme.Text, BorderStyle = BorderStyle.None, ReadOnly = true, Font = Theme.LogFont };
     private readonly ProgressBar _progressBar = new() { Dock = DockStyle.Bottom, Height = 25, Style = ProgressBarStyle.Continuous, Visible = false };
 
-    private readonly ToolTip _toolTip = new() {
-        AutoPopDelay = 10000,
-        InitialDelay = 500,
-        ReshowDelay = 500,
-        ShowAlways = true
-    };
+    private readonly Tips _toolTip = new();
 
     /// <summary>24 hours, the practical ceiling for a trim timestamp.</summary>
     private const int MaxTrimSeconds = 86400;
@@ -435,6 +430,7 @@ public sealed partial class MergeView
             BackColor = Theme.PrimaryAction
         };
         applyButton.Click += BtnApplyTrim_Click;
+        _toolTip.SetToolTip(applyButton, "Saves this trim to the selected video. The file itself is not changed.");
 
         grid.Controls.Add(_chkEnableTrim, 0, 0);
         grid.SetColumnSpan(_chkEnableTrim, 4);
@@ -496,9 +492,8 @@ public sealed partial class MergeView
         _toolTip.SetToolTip(_btnCancel, "Stops the running job. The current ffmpeg step is killed and the intermediate files are cleared.");
         _toolTip.SetToolTip(_btnOpenInput, "Opens the folder that is scanned for source videos and funscripts in Explorer.");
         _toolTip.SetToolTip(_btnOpenOutput, "Opens the folder the merged video and funscript are written to in Explorer.");
-
-
-
+        _toolTip.SetToolTip(_btnStart, "Merges the scripts, then encodes and joins the videos in the order listed. Encoding can take a while; you can use the rest of the app meanwhile.");
+        _toolTip.SetToolTip(_btnRefresh, "Looks in the input folder again for videos and scripts added since.");
 
         _toolTip.SetToolTip(_lstVideos, "The merge order, top to bottom. Select a video here to reorder it or configure its trim settings; right-click it to preview or disable it. Drag the divider on the left to resize this panel.");
 

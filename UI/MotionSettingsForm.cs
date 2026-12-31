@@ -135,6 +135,21 @@ public sealed class MotionSettingsForm : Form
         Controls.Add(grid);
         Controls.Add(bar);
 
+        var tips = new Tips();
+        Disposed += (_, _) => tips.Dispose();
+        tips.SetToolTip(_cboKind, "How the movement is made up: a repeating shape, a random wander, a curve you draw, a script on a loop, or patterns learned from your own scripts.");
+        tips.SetToolTip(_numMin, "The lowest position the motion goes to.");
+        tips.SetToolTip(_numMax, "The highest position the motion goes to.");
+        tips.SetToolTip(_numPeriod, "Longer is slower.");
+        tips.SetToolTip(_cboShape, "The shape of each cycle, drawn below.");
+        tips.SetToolTip(_txtScript, "The funscript to play over and over. Only its main axis is used.");
+        tips.SetToolTip(browse, "Chooses the funscript to loop.");
+        tips.SetToolTip(_numSpeed, "How fast the looped script plays. 100 is as written.");
+        tips.SetToolTip(_btnLearn, "Reads the multi-axis scripts in your library for how the other axes move with the stroke. Your scripts are not changed. It can be stopped.");
+        tips.SetToolTip(_chkFillGaps, "Lets the motion take over whenever the script leaves this axis still for long enough.");
+        tips.SetToolTip(_numMinGap, "How long the script must leave the axis still before the motion takes over, in seconds.");
+        tips.CoverCaptions(grid);
+
         _cboKind.SelectedIndexChanged += (_, _) => UpdateView(kindChanged: true);
         _cboShape.SelectedIndexChanged += (_, _) => UpdateView();
         _numMin.ValueChanged += (_, _) => UpdateView();

@@ -51,20 +51,35 @@ public sealed class ThumbnailStore(string folder, IProcessRunner runner, Func<st
 
     /// <summary>The picture's path, once it is there, or null when there is none to be had.</summary>
     public async Task<string?> EnsureAsync(string video, FileStamp? stamp, int? durationMs, CancellationToken cancellationToken = default) {
-        string? path = await MakeAsync(video, PathOf(video, stamp), async unfinished => {
-            double seconds = (durationMs ?? 0) / 1000.0;
-            await TakeAsync(video, seconds * Position, unfinished, cancellationToken);
-
-            // Past the end of what can be read, ffmpeg succeeds and writes nothing.
-            if (!File.Exists(unfinished) && seconds > 0) await TakeAsync(video, 0, unfinished, cancellationToken);
-
-            if (seconds > 0 && BlankPicture.IsBlank(unfinished)) await TakeInsteadAsync(video, seconds * BlankPosition, unfinished, cancellationToken);
-        });
-
+        string? path = await MakeAsync(video, PathOf(video, stamp), PictureOf(video, durationMs, cancellationToken));
         if (path is not null) TryDelete(FirstPathOf(video, stamp));
 
         return path;
     }
+
+    /// <summary>
+    /// Takes the picture again, even of a video that has one or that none could be taken of before.
+    /// False when it could not be, which leaves the old one in place.
+    /// </summary>
+    public Task<bool> RemakeAsync(string video, FileStamp? stamp, int? durationMs, CancellationToken cancellationToken = default) =>
+        TryMakeAsync(video, PathOf(video, stamp), PictureOf(video, durationMs, cancellationToken));
+
+    /// <summary>What takes the picture, given the file to write it to.</summary>
+    private Func<string, Task> PictureOf(string video, int? durationMs, CancellationToken cancellationToken) =>
+        async unfinished => {
+            double seconds = (durationMs ?? 0) / 1000.0;
+
+            try {
+                await TakeAsync(video, seconds * Position, unfinished, cancellationToken);
+            } catch (ExternalToolException) when (seconds > 0) {
+                // Tried from the start below.
+            }
+
+            // Past the end of what can be read, ffmpeg writes nothing, and says it failed or not by its version.
+            if (!File.Exists(unfinished) && seconds > 0) await TakeAsync(video, 0, unfinished, cancellationToken);
+
+            if (seconds > 0 && BlankPicture.IsBlank(unfinished)) await TakeInsteadAsync(video, seconds * BlankPosition, unfinished, cancellationToken);
+        };
 
     /// <summary>Takes the picture again at <paramref name="seconds"/>, keeping the one there is unless this one shows more.</summary>
     private async Task TakeInsteadAsync(string video, double seconds, string picture, CancellationToken cancellationToken) {
@@ -85,7 +100,14 @@ public sealed class ThumbnailStore(string folder, IProcessRunner runner, Func<st
     /// moments from along the video, or the start of one too short for that.
     /// </summary>
     public Task<string?> EnsurePreviewAsync(string video, FileStamp? stamp, int? durationMs, CancellationToken cancellationToken = default) =>
-        MakeAsync(video, PreviewPathOf(video, stamp), unfinished => runner.RunAsync(ffmpegPath(), PreviewArguments(video, durationMs, unfinished), cancellationToken));
+        MakeAsync(video, PreviewPathOf(video, stamp), PreviewOf(video, durationMs, cancellationToken));
+
+    /// <summary>Makes the moving preview again, or for the first time. False when it could not be, which leaves any old one in place.</summary>
+    public Task<bool> RemakePreviewAsync(string video, FileStamp? stamp, int? durationMs, CancellationToken cancellationToken = default) =>
+        TryMakeAsync(video, PreviewPathOf(video, stamp), PreviewOf(video, durationMs, cancellationToken));
+
+    private Func<string, Task> PreviewOf(string video, int? durationMs, CancellationToken cancellationToken) =>
+        unfinished => runner.RunAsync(ffmpegPath(), PreviewArguments(video, durationMs, unfinished), cancellationToken);
 
     private static List<string> PreviewArguments(string video, int? durationMs, string output) {
         double seconds = (durationMs ?? 0) / 1000.0;
@@ -117,7 +139,15 @@ public sealed class ThumbnailStore(string folder, IProcessRunner runner, Func<st
     /// <summary>The file at <paramref name="path"/>, made by <paramref name="make"/> if it is not there yet, or null.</summary>
     private async Task<string?> MakeAsync(string video, string path, Func<string, Task> make) {
         if (File.Exists(path)) return path;
-        if (_failed.ContainsKey(path) || !File.Exists(video)) return null;
+        if (_failed.ContainsKey(path)) return null;
+
+        // Without one, unless another request for it got there first.
+        return await TryMakeAsync(video, path, make) || File.Exists(path) ? path : null;
+    }
+
+    /// <summary>Makes the file at <paramref name="path"/>, in place of any there is. False when it could not be made.</summary>
+    private async Task<bool> TryMakeAsync(string video, string path, Func<string, Task> make) {
+        if (!File.Exists(video)) return false;
 
         // Made under another name, so one cut short is never taken for a whole one.
         string unfinished = Path.Combine(Path.GetDirectoryName(path)!, $"{Guid.NewGuid():N}.part{Path.GetExtension(path)}");
@@ -128,18 +158,18 @@ public sealed class ThumbnailStore(string folder, IProcessRunner runner, Func<st
 
             if (File.Exists(unfinished)) {
                 File.Move(unfinished, path, overwrite: true);
-                return path;
+                _failed.TryRemove(path, out _);
+                return true;
             }
         } catch (Exception ex) when (ex is ExternalToolException or IOException or UnauthorizedAccessException
                                          or System.ComponentModel.Win32Exception or InvalidOperationException) {
-            // Shown without one, unless another request for it got there first.
-            if (File.Exists(path)) return path;
+            // Counted as failed below.
         } finally {
             TryDelete(unfinished);
         }
 
-        _failed[path] = true;
-        return null;
+        if (!File.Exists(path)) _failed[path] = true;
+        return false;
     }
 
     private Task TakeAsync(string video, double seconds, string output, CancellationToken cancellationToken) =>

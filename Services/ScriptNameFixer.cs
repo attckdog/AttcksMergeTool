@@ -204,11 +204,12 @@ public static class ScriptNameFixer
 
     /// <summary>Everything in the tool's folders, and whether a path is in one of those to skip.</summary>
     internal static (PlayerLibraryScan Scan, Func<string, bool> Skipped) Scan(
-        ScriptNameFixSettings settings, IReadOnlyCollection<string>? videoExtensions, CancellationToken cancellationToken) {
+        ScriptNameFixSettings settings, IReadOnlyCollection<string>? videoExtensions, CancellationToken cancellationToken, IEnumerable<ScriptAlternate>? alternates = null) {
         var library = new PlayerSettings {
             VideoFolders = [.. settings.VideoFolders],
             ScriptFolders = [.. settings.ScriptFolders],
-            IncludeSubfolders = settings.IncludeSubfolders
+            IncludeSubfolders = settings.IncludeSubfolders,
+            Alternates = [.. alternates ?? []]
         };
 
         PlayerLibraryScan scan = PlayerLibrary.Refresh(LibraryIndex.InMemory(videoExtensions), library, full: true, cancellationToken);
