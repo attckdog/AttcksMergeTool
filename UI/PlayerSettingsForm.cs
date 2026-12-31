@@ -36,7 +36,7 @@ public sealed class PlayerSettingsForm : Form
     private readonly CheckBox _chkHomeDuringHolds = NewCheckBox("Also during a long hold inside the script");
     private readonly CheckBox _chkMotionWithoutScript = NewCheckBox("Run motion on videos with no script at all");
 
-    private sealed record AxisRow(AxisRange Axis, CheckBox Enabled, NumericUpDown Min, NumericUpDown Max,
+    private sealed record AxisRow(AxisRange Axis, CheckBox Enabled, AxisLimitSlider Limits, Button Preview,
         NumericUpDown Rest, NumericUpDown Scale, NumericUpDown SpeedLimit, NumericUpDown Offset, CheckBox Invert);
 
     private readonly List<AxisRow> _axisRows = [];
@@ -46,10 +46,27 @@ public sealed class PlayerSettingsForm : Form
         (ScriptCurve.Linear, "Linear (straight lines)")
     ];
 
-    public PlayerSettingsForm(PlayerSettings settings) {
+    private readonly IReadOnlyCollection<string> _videoExtensions;
+    private readonly Func<DeviceSync?> _device;
+
+    /// <summary>Notices the device coming or going, which can happen while this window is open.</summary>
+    private readonly System.Windows.Forms.Timer _deviceTimer = new() { Interval = 250 };
+
+    private AxisRow? _previewing;
+    private DeviceSync? _previewDevice;
+
+    /// <param name="videoExtensions">The video extensions the player's saved library was listed with.</param>
+    /// <param name="device">The connected device, or null while there is none.</param>
+    public PlayerSettingsForm(PlayerSettings settings, IReadOnlyCollection<string> videoExtensions, Func<DeviceSync?> device) {
+        _device = device;
         _settings = settings.Clone();
+        _videoExtensions = videoExtensions;
         BuildUi();
         LoadControls();
+
+        UpdatePreviewButtons();
+        _deviceTimer.Tick += (_, _) => UpdatePreviewButtons();
+        _deviceTimer.Start();
     }
 
     /// <summary>The edited settings, once OK is pressed.</summary>
@@ -57,7 +74,7 @@ public sealed class PlayerSettingsForm : Form
 
     private void BuildUi() {
         Text = "Player Settings";
-        Size = new Size(1220, 900);
+        Size = new Size(1340, 900);
         MinimumSize = new Size(700, 600);
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
@@ -84,12 +101,9 @@ public sealed class PlayerSettingsForm : Form
 
         AddHeading(grid, "Device (TCode over USB serial)");
 
-        var refresh = new Button {
+        var refresh = new ThemeButton {
             Text = "Refresh",
             AutoSize = true,
-            ForeColor = Color.White,
-            BackColor = Theme.SecondaryAction,
-            FlatStyle = FlatStyle.Flat,
             Margin = new Padding(0, 4, 0, 4)
         };
         refresh.Click += (_, _) => FillPorts(_cboPort.Text);
@@ -113,7 +127,8 @@ public sealed class PlayerSettingsForm : Form
         AddHint(grid, "When paused, before the script starts or after it ends, each axis is left alone this long, then moved to its rest position. It eases back in when the script picks up again.");
 
         AddHeading(grid, "Axes");
-        AddHint(grid, "Untick an axis to leave it alone. Min and max are the part of its travel a script's 0 to 100 is spread over. " +
+        AddHint(grid, "Untick an axis to leave it alone. Drag the two bars to set the part of its travel a script's 0 to 100 is spread over. " +
+            "With the device connected, Preview adds a marker to drag between them: the device follows it, slowly, and the other axes hold still. " +
             "Rest is where homing takes it. Scale grows or shrinks each stroke about the rest position (100% leaves it as written). " +
             "Max speed caps movement in percent of travel per second - a fast stroke is 400 to 600 - and 0 means no limit. " +
             "Offset is added to the script offset above, for that axis alone.");
@@ -121,16 +136,29 @@ public sealed class PlayerSettingsForm : Form
         foreach (AxisRange axis in _settings.Axes) {
             string name = AxisNames.TryGetValue(axis.Axis, out string? friendly) ? $"{axis.Axis} {friendly}" : axis.Axis;
             CheckBox enabled = NewCheckBox(name);
-            enabled.Width = 110;
+            enabled.Width = LogicalToDeviceUnits(90);
             enabled.AutoSize = false;
+            enabled.Height = enabled.Font.Height + LogicalToDeviceUnits(6);
+            enabled.Margin = new Padding(0, 13, 6, 6);
 
-            var row = new AxisRow(axis, enabled, NewAxisNumeric(0, 100), NewAxisNumeric(0, 100), NewAxisNumeric(0, 100),
+            var limits = new AxisLimitSlider { AccessibleName = $"{name} limits", Margin = new Padding(0, 0, 4, 4) };
+            var preview = new ThemeButton {
+                Text = "Preview",
+                Width = 90,
+                Height = 30,
+                Margin = new Padding(0, 10, 0, 0)
+            };
+
+            var row = new AxisRow(axis, enabled, limits, preview, NewAxisNumeric(0, 100),
                 NewAxisNumeric(PlayerSettings.MinScale, PlayerSettings.MaxScale), NewAxisNumeric(0, PlayerSettings.MaxSpeedLimit), NewAxisNumeric(-1000, 1000), NewCheckBox("Invert"));
-            row.Invert.Margin = new Padding(12, 6, 0, 6);
+            row.Invert.Margin = new Padding(12, 13, 0, 6);
+
+            preview.Click += (_, _) => TogglePreview(row);
+            limits.MarkerMoved += (_, _) => _previewDevice?.Preview(axis.Axis, limits.Marker);
+            enabled.CheckedChanged += (_, _) => UpdatePreviewButtons();
 
             _axisRows.Add(row);
-            AddRow(grid, string.Empty, Row(enabled,
-                AxisCaption("Min"), row.Min, AxisCaption("Max"), row.Max, AxisCaption("Rest"), row.Rest,
+            AddWideRow(grid, CentredRow(enabled, limits, preview, AxisCaption("Rest"), row.Rest,
                 AxisCaption("Scale %"), row.Scale, AxisCaption("Max speed"), row.SpeedLimit, AxisCaption("Offset ms"), row.Offset, row.Invert));
         }
 
@@ -142,12 +170,9 @@ public sealed class PlayerSettingsForm : Form
             string name = AxisNames.TryGetValue(axis.Axis, out string? friendly) ? $"{axis.Axis} {friendly}" : axis.Axis;
 
             var summary = new Label { Text = MotionSummary(axis.Motion), AutoSize = true, Margin = new Padding(12, 8, 6, 0) };
-            var change = new Button {
+            var change = new ThemeButton {
                 Text = "Change...",
                 AutoSize = true,
-                ForeColor = Color.White,
-                BackColor = Theme.SecondaryAction,
-                FlatStyle = FlatStyle.Flat,
                 Margin = new Padding(0, 3, 0, 3)
             };
             change.Click += (_, _) => EditMotion(axis, name, summary);
@@ -160,7 +185,7 @@ public sealed class PlayerSettingsForm : Form
         var page = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
         page.Controls.Add(grid);
 
-        var ok = NewButton("OK", Theme.ConfirmAction);
+        var ok = NewButton("OK", Theme.PrimaryAction);
         ok.Click += (_, _) => {
             Save();
             DialogResult = DialogResult.OK;
@@ -172,13 +197,7 @@ public sealed class PlayerSettingsForm : Form
         AcceptButton = ok;
         CancelButton = cancel;
 
-        var bar = new FlowLayoutPanel {
-            Dock = DockStyle.Bottom,
-            Height = 55,
-            Padding = new Padding(10),
-            FlowDirection = FlowDirection.RightToLeft,
-            BackColor = Theme.Toolbar
-        };
+        var bar = new BarPanel(DockStyle.Bottom);
         bar.Controls.AddRange([ok, cancel]);
 
         Controls.Add(page);
@@ -211,8 +230,7 @@ public sealed class PlayerSettingsForm : Form
 
         foreach (AxisRow row in _axisRows) {
             row.Enabled.Checked = row.Axis.Enabled;
-            row.Min.Value = row.Axis.Min;
-            row.Max.Value = row.Axis.Max;
+            row.Limits.SetLimits(row.Axis.Min, row.Axis.Max);
             row.Rest.Value = row.Axis.Rest;
             row.Scale.Value = row.Axis.Scale;
             row.SpeedLimit.Value = row.Axis.SpeedLimit;
@@ -242,8 +260,8 @@ public sealed class PlayerSettingsForm : Form
 
         foreach (AxisRow row in _axisRows) {
             row.Axis.Enabled = row.Enabled.Checked;
-            row.Axis.Min = (int)Math.Min(row.Min.Value, row.Max.Value);
-            row.Axis.Max = (int)Math.Max(row.Min.Value, row.Max.Value);
+            row.Axis.Min = row.Limits.Min;
+            row.Axis.Max = row.Limits.Max;
             row.Axis.Rest = (int)row.Rest.Value;
             row.Axis.Scale = (int)row.Scale.Value;
             row.Axis.SpeedLimit = (int)row.SpeedLimit.Value;
@@ -254,14 +272,87 @@ public sealed class PlayerSettingsForm : Form
         _settings.Normalize();
     }
 
+    // --- Limit preview ---
+
+    private void TogglePreview(AxisRow row) {
+        bool stop = _previewing == row;
+        StopPreview();
+
+        if (!stop && _device() is { } device) {
+            _previewing = row;
+            _previewDevice = device;
+
+            // From where the axis is, so it moves at once only if it is outside the limits.
+            row.Limits.StartPreview(device.PositionOf(row.Axis.Axis) ?? (row.Limits.Min + row.Limits.Max) / 2.0);
+            device.Preview(row.Axis.Axis, row.Limits.Marker);
+            row.Limits.Focus();
+        }
+
+        UpdatePreviewButtons();
+    }
+
+    private void StopPreview() {
+        _previewing?.Limits.StopPreview();
+        _previewDevice?.StopPreview();
+        _previewing = null;
+        _previewDevice = null;
+    }
+
+    /// <summary>Offers a preview on each axis in use while a device is connected, and ends one that has lost its device.</summary>
+    private void UpdatePreviewButtons() {
+        DeviceSync? device = _device();
+        if (_previewing is { } current && (device != _previewDevice || !current.Enabled.Checked)) StopPreview();
+
+        foreach (AxisRow row in _axisRows) {
+            bool active = _previewing == row;
+            row.Preview.Visible = device is not null;
+            row.Preview.Enabled = row.Enabled.Checked;
+            row.Preview.Text = active ? "Stop" : "Preview";
+            row.Preview.BackColor = active ? Theme.ConfirmAction : Theme.SecondaryAction;
+        }
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e) {
+        _deviceTimer.Stop();
+        StopPreview();
+        base.OnFormClosed(e);
+    }
+
+    protected override void Dispose(bool disposing) {
+        if (disposing) _deviceTimer.Dispose();
+        base.Dispose(disposing);
+    }
+
     private void EditMotion(AxisRange axis, string name, Label summary) {
         ScriptCurve curve = _cboCurve.SelectedIndex >= 0 ? Curves[_cboCurve.SelectedIndex].Curve : _settings.Curve;
 
-        using var form = new MotionSettingsForm(axis.Motion, name, curve);
+        using var form = new MotionSettingsForm(axis.Motion, axis.Axis, name, curve, LearnPatternsAsync);
         if (form.ShowDialog(this) != DialogResult.OK) return;
 
         axis.Motion = form.Result;
         summary.Text = MotionSummary(axis.Motion);
+    }
+
+    /// <summary>
+    /// Learns motion patterns from every script in the folders as they stand in this window, and
+    /// saves them for the player. Nothing found leaves the patterns learned before in place.
+    /// </summary>
+    private Task<MotionPatternLibrary> LearnPatternsAsync(IProgress<PatternLearningProgress> progress, CancellationToken cancellationToken) {
+        var source = new PlayerSettings {
+            VideoFolders = [.. _videoFolders.Folders],
+            ScriptFolders = [.. _scriptFolders.Folders],
+            IncludeSubfolders = _chkSubfolders.Checked
+        };
+
+        return Task.Run(async () => {
+            // The player's saved listing makes this quick; it is only read here, never saved.
+            LibraryIndex index = LibraryIndex.Load(MergeOptions.ResolvePath(LibraryIndex.DefaultFileName), _videoExtensions);
+            PlayerLibraryScan scan = PlayerLibrary.Refresh(index, source, cancellationToken: cancellationToken);
+            MotionPatternLibrary library = await MotionPatternLibrary.LearnAsync(scan.Files?.Keys ?? [], progress, cancellationToken);
+
+            if (library.Phrases.Count > 0) library.Save(MergeOptions.ResolvePath(MotionPatternLibrary.DefaultFileName));
+            return library;
+        }, cancellationToken);
     }
 
     /// <summary>The motion in a line: "Sine, 2.9 s cycle, 2-100, fills gaps of 1 s or more".</summary>
@@ -274,6 +365,7 @@ public sealed class PlayerSettingsForm : Form
             MotionKind.Pattern => $"{ShapeName(motion.Shape)}, {seconds} s cycle",
             MotionKind.Random => $"Random, new position about every {seconds} s",
             MotionKind.Curve => $"Drawn curve, {seconds} s cycle",
+            MotionKind.Learned => "Learned from your scripts, follows the stroke",
             _ => motion.ScriptPath.Length == 0 ? "Looped script - none chosen" : $"Looped {Path.GetFileName(motion.ScriptPath)} at {motion.SpeedPercent}%"
         };
 
@@ -322,6 +414,14 @@ public sealed class PlayerSettingsForm : Form
         grid.Controls.Add(input, 1, row);
     }
 
+    /// <summary>A row across both columns, for one too wide to sit beside a caption.</summary>
+    private static void AddWideRow(TableLayoutPanel grid, Control input) {
+        int row = grid.RowCount++;
+        grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        grid.Controls.Add(input, 0, row);
+        grid.SetColumnSpan(input, 2);
+    }
+
     private static void AddHint(TableLayoutPanel grid, string text) {
         int row = grid.RowCount++;
         grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -333,6 +433,16 @@ public sealed class PlayerSettingsForm : Form
             ForeColor = Theme.MutedText,
             Margin = new Padding(0, 0, 0, 10)
         }, 1, row);
+    }
+
+    /// <summary>A row with each control in the middle of it, whatever their heights.</summary>
+    private static FlowLayoutPanel CentredRow(params Control[] controls) {
+        foreach (Control control in controls) {
+            control.Anchor = AnchorStyles.None;
+            control.Margin = new Padding(control.Margin.Left, 0, control.Margin.Right, 0);
+        }
+
+        return Row(controls);
     }
 
     private static FlowLayoutPanel Row(params Control[] controls) {
@@ -368,6 +478,7 @@ public sealed class PlayerSettingsForm : Form
     private static NumericUpDown NewAxisNumeric(int minimum, int maximum) {
         NumericUpDown input = NewNumeric(minimum, maximum);
         input.Width = 62;
+        input.Margin = new Padding(0, 11, 6, 4);
         return input;
     }
 
@@ -378,15 +489,13 @@ public sealed class PlayerSettingsForm : Form
         return input;
     }
 
-    private static Label AxisCaption(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(12, 8, 4, 0) };
+    private static Label AxisCaption(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(12, 15, 4, 0) };
 
-    private static Button NewButton(string caption, Color background) => new() {
+    private static Button NewButton(string caption, Color background) => new ThemeButton {
         Text = caption,
         AutoSize = true,
-        ForeColor = Color.White,
         BackColor = background,
-        FlatStyle = FlatStyle.Flat,
         Margin = new Padding(6, 0, 0, 0),
-        Padding = new Padding(10, 4, 10, 4)
+        Padding = new Padding(6, 0, 6, 0)
     };
 }

@@ -199,7 +199,7 @@ public sealed class FunscriptMerger
             }
         }
 
-        TrimWindow trim = _trims.WindowFor(entry.Name);
+        TrimWindow trim = _trims.WindowFor(entry);
 
         if (trim != TrimWindow.None && videoFound && durationMs > 0) {
             int endMs = trim.EndMs > 0 ? Math.Min(trim.EndMs, durationMs) : durationMs;

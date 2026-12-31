@@ -88,15 +88,14 @@ public static class SceneScriptIndex
     /// when it hangs off none and is therefore a scene itself. Longest wins so that a nested
     /// name attaches to the most specific scene that claims it.
     /// </summary>
-    private static string? FindOwner(string name, IEnumerable<string> sceneNames) {
-        string? best = null;
-
-        foreach (string candidate in sceneNames) {
-            if (!name.StartsWith(candidate + ".", StringComparison.OrdinalIgnoreCase)) continue;
-            if (best is null || candidate.Length > best.Length) best = candidate;
+    private static string? FindOwner(string name, HashSet<string> sceneNames) {
+        // An owner ends at one of the dots, so only those are tried: comparing with every scene
+        // takes many seconds in a folder of thousands.
+        for (int dot = name.LastIndexOf('.'); dot >= 0; dot = dot == 0 ? -1 : name.LastIndexOf('.', dot - 1)) {
+            if (sceneNames.TryGetValue(name[..dot], out string? owner)) return owner;
         }
 
-        return best;
+        return null;
     }
 
     /// <summary>
@@ -106,8 +105,11 @@ public static class SceneScriptIndex
     public static string AxisAliasOf(SceneScripts scene, string siblingPath) {
         string siblingName = Path.GetFileNameWithoutExtension(siblingPath);
 
-        return siblingName.Length > scene.Name.Length + 1
-            ? siblingName[(scene.Name.Length + 1)..].ToLowerInvariant()
-            : siblingName.ToLowerInvariant();
+        if (siblingName.StartsWith(scene.Name + ".", StringComparison.OrdinalIgnoreCase)) {
+            return siblingName[(scene.Name.Length + 1)..].ToLowerInvariant();
+        }
+
+        // Named a little differently from the scene, as in a merge of axis files being checked.
+        return siblingName[(siblingName.LastIndexOf('.') + 1)..].ToLowerInvariant();
     }
 }

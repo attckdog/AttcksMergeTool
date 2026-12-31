@@ -14,7 +14,8 @@ public sealed class MotionSettingsForm : Form
         (MotionKind.Pattern, "Pattern - a repeating wave"),
         (MotionKind.Random, "Random - smooth wandering"),
         (MotionKind.Curve, "Curve - one you draw, repeated"),
-        (MotionKind.Script, "Script - a funscript of its own, looped")
+        (MotionKind.Script, "Script - a funscript of its own, looped"),
+        (MotionKind.Learned, "Learned - moves from your own scripts")
     ];
 
     private static readonly (PatternShape Shape, string Caption)[] Shapes = [
@@ -46,12 +47,27 @@ public sealed class MotionSettingsForm : Form
     private readonly List<Control> _periodRows = [];
     private readonly List<Control> _scriptRows = [];
 
+    private readonly List<Control> _learnedRows = [];
+    private readonly Label _lblPatterns = new() { AutoSize = true, MaximumSize = new Size(560, 0), Margin = new Padding(0, 8, 6, 4) };
+    private readonly Button _btnLearn = NewButton("Learn from My Scripts", Theme.SecondaryAction);
+
+    private readonly string _axis;
+    private readonly Func<IProgress<PatternLearningProgress>, CancellationToken, Task<MotionPatternLibrary>> _learn;
+    private MotionPatternLibrary? _patterns;
+    private CancellationTokenSource? _learning;
+    private bool _loading = true;
+
     private IReadOnlyList<ActionPoint>? _previewScript;
     private string? _previewScriptPath;
 
-    public MotionSettingsForm(MotionSettings settings, string axisName, ScriptCurve curve) {
+    /// <param name="learn">Learns patterns from the user's scripts and saves them.</param>
+    public MotionSettingsForm(MotionSettings settings, string axis, string axisName, ScriptCurve curve,
+        Func<IProgress<PatternLearningProgress>, CancellationToken, Task<MotionPatternLibrary>> learn) {
         _settings = settings.Clone();
+        _axis = axis;
         _curve = curve;
+        _learn = learn;
+        _patterns = MotionPatternLibrary.Load(MergeOptions.ResolvePath(MotionPatternLibrary.DefaultFileName));
         BuildUi(axisName);
         LoadControls();
     }
@@ -61,7 +77,7 @@ public sealed class MotionSettingsForm : Form
 
     private void BuildUi(string axisName) {
         Text = $"Motion - {axisName}";
-        Size = new Size(820, 700);
+        Size = new Size(820, 820);
         MinimumSize = new Size(640, 560);
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
@@ -87,6 +103,11 @@ public sealed class MotionSettingsForm : Form
         _scriptRows.AddRange(AddRow(grid, Caption("Funscript:"), Row(_txtScript, browse)));
         _scriptRows.AddRange(AddRow(grid, Caption("Speed (%):"), _numSpeed));
 
+        _btnLearn.Margin = new Padding(0, 4, 6, 4);
+        _btnLearn.Click += async (_, _) => await LearnAsync();
+        _learnedRows.AddRange(AddRow(grid, Caption("Patterns:"), _lblPatterns));
+        _learnedRows.AddRange(AddRow(grid, new Label(), _btnLearn));
+
         AddRow(grid, new Label(), _chkFillGaps);
         AddRow(grid, Caption("Gaps of at least (s):"), _numMinGap);
         AddHint(grid, "Without this, the motion drives the axis only when the scene has no script for it. " +
@@ -96,7 +117,7 @@ public sealed class MotionSettingsForm : Form
         previewPanel.Controls.Add(_preview);
         previewPanel.Controls.Add(_previewHint);
 
-        var ok = NewButton("OK", Theme.ConfirmAction);
+        var ok = NewButton("OK", Theme.PrimaryAction);
         ok.Click += (_, _) => {
             Save();
             DialogResult = DialogResult.OK;
@@ -107,7 +128,7 @@ public sealed class MotionSettingsForm : Form
         AcceptButton = ok;
         CancelButton = cancel;
 
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 55, Padding = new Padding(10), FlowDirection = FlowDirection.RightToLeft, BackColor = Theme.Toolbar };
+        var bar = new BarPanel(DockStyle.Bottom);
         bar.Controls.AddRange([ok, cancel]);
 
         Controls.Add(previewPanel);
@@ -139,20 +160,31 @@ public sealed class MotionSettingsForm : Form
         _numMinGap.Value = Math.Clamp(_settings.MinGapMs / 1000m, _numMinGap.Minimum, _numMinGap.Maximum);
         _numMinGap.Enabled = _settings.FillGaps;
 
-        // Last, so the change it raises sees every other control filled in.
         _cboKind.SelectedIndex = Math.Max(0, Array.FindIndex(Kinds, entry => entry.Kind == _settings.Kind));
+
+        _loading = false;
+        UpdateView(kindChanged: true);
     }
 
     /// <summary>Copies the controls into the settings, shows the rows that kind uses, and redraws the preview.</summary>
     private void UpdateView(bool kindChanged = false) {
+        // Filling in one control must not save the others, still empty, over the settings.
+        if (_loading) return;
+
         Save();
         MotionKind kind = _settings.Kind;
 
         if (kindChanged) {
             foreach (Control control in _patternRows) control.Visible = kind == MotionKind.Pattern;
-            foreach (Control control in _periodRows) control.Visible = kind is MotionKind.Pattern or MotionKind.Random or MotionKind.Curve;
+            foreach (Control control in _periodRows) control.Visible = kind is MotionKind.Pattern or MotionKind.Random or MotionKind.Curve or MotionKind.Learned;
             foreach (Control control in _scriptRows) control.Visible = kind == MotionKind.Script;
-            _lblPeriod.Text = kind == MotionKind.Random ? "New position about every (s):" : "Cycle (seconds):";
+            foreach (Control control in _learnedRows) control.Visible = kind == MotionKind.Learned;
+            _lblPeriod.Text = kind switch {
+                MotionKind.Random => "New position about every (s):",
+                MotionKind.Learned => "Stroke if no script (s):",
+                _ => "Cycle (seconds):"
+            };
+            if (kind == MotionKind.Learned && _learning is null) ShowPatternCount();
         }
 
         _preview.Points = kind == MotionKind.Curve ? _settings.Points : null;
@@ -167,9 +199,12 @@ public sealed class MotionSettingsForm : Form
             generator = MotionGenerator.Create(shape, 1, _curve);
             _preview.SpanMs = _settings.PeriodMs;
         } else {
-            generator = MotionGenerator.Create(_settings, 1, _curve, kind == MotionKind.Script ? PreviewScript() : null);
+            generator = kind == MotionKind.Learned
+                ? MotionGenerator.CreateLearned(_settings, 1, _axis, _patterns)
+                : MotionGenerator.Create(_settings, 1, _curve, kind == MotionKind.Script ? PreviewScript() : null);
             _preview.SpanMs = kind switch {
                 MotionKind.Random => _settings.PeriodMs * 10.0,
+                MotionKind.Learned => Math.Clamp(_settings.PeriodMs, StrokeClock.MinStrokeMs, StrokeClock.MaxStrokeMs) * 3.0 * MotionPhrase.Strokes,
                 MotionKind.Script when _previewScript is { Count: > 0 } script => Math.Max(1000, (script[^1].At - script[0].At) * 100.0 / _settings.SpeedPercent * 1.5),
                 _ => _settings.PeriodMs * 3.0
             };
@@ -179,15 +214,64 @@ public sealed class MotionSettingsForm : Form
         _preview.EmptyMessage = kind switch {
             MotionKind.None => "No motion: the axis follows its script only.",
             MotionKind.Script => "Choose a funscript with at least two keyframes to loop.",
+            MotionKind.Learned => "Nothing learned for this axis yet.",
             _ => string.Empty
         };
 
         _previewHint.Text = kind switch {
             MotionKind.Curve => "One cycle. Drag a point to move it, click empty space to add one, right-click a point to remove it. Min and max then squeeze the curve into that part of the travel.",
             MotionKind.Random => "Ten periods of it. Each run of the player wanders differently.",
+            MotionKind.Learned => "Three passages at a steady pace. With a stroke script, they keep time with its strokes instead, and are chosen to suit its speed and depth.",
             MotionKind.None => string.Empty,
             _ => "What the axis would do, before its range and shaping."
         };
+    }
+
+    private void ShowPatternCount() =>
+        _lblPatterns.Text = _patterns is null
+            ? "None yet. Learning reads every script in the player's folders and changes none of them."
+            : $"{_patterns.CountFor(_axis):N0} for this axis, {_patterns.Phrases.Count:N0} in all, from {_patterns.Scenes:N0} multi-axis scenes.";
+
+    /// <summary>Learns, or stops learning if it is under way. The patterns are shared by every axis.</summary>
+    private async Task LearnAsync() {
+        if (_learning is { } running) {
+            running.Cancel();
+            return;
+        }
+
+        using var learning = new CancellationTokenSource();
+        _learning = learning;
+        _btnLearn.Text = "Stop";
+        _lblPatterns.Text = "Looking for scripts...";
+
+        string? problem = null;
+
+        try {
+            var progress = new Progress<PatternLearningProgress>(now => {
+                if (_learning == learning && !IsDisposed) _lblPatterns.Text = $"Reading scripts: {now.Done:N0} of {now.Total:N0} scenes...";
+            });
+
+            MotionPatternLibrary learned = await _learn(progress, learning.Token);
+            if (learned.Phrases.Count > 0) _patterns = learned;
+            else problem = "No multi-axis scripts to learn from were found in the player's folders.";
+        } catch (OperationCanceledException) {
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            problem = $"Could not save the patterns: {ex.Message}";
+        } finally {
+            _learning = null;
+        }
+
+        if (IsDisposed) return;
+
+        _btnLearn.Text = "Learn from My Scripts";
+        ShowPatternCount();
+        if (problem is not null) _lblPatterns.Text = problem;
+        UpdateView();
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e) {
+        _learning?.Cancel();
+        base.OnFormClosed(e);
     }
 
     /// <summary>The chosen loop script's keyframes, read again only when the path changes.</summary>
@@ -284,13 +368,11 @@ public sealed class MotionSettingsForm : Form
         Margin = new Padding(0, 4, 6, 4)
     };
 
-    private static Button NewButton(string caption, Color background) => new() {
+    private static Button NewButton(string caption, Color background) => new ThemeButton {
         Text = caption,
         AutoSize = true,
-        ForeColor = Color.White,
         BackColor = background,
-        FlatStyle = FlatStyle.Flat,
         Margin = new Padding(6, 0, 0, 0),
-        Padding = new Padding(10, 4, 10, 4)
+        Padding = new Padding(6, 0, 6, 0)
     };
 }

@@ -3,8 +3,10 @@ namespace AttcksMergeTool.Services;
 /// <summary>What is known about a video beyond its name, once it has been read.</summary>
 /// <param name="DurationMs">The video's length, or null when it could not be measured.</param>
 /// <param name="AxisCount">Axes its scripts carry: 0 for none, 1 for stroke only, more for multi-axis.</param>
-/// <param name="Modified">When the video file last changed, for sorting by date.</param>
-public sealed record VideoDetails(int? DurationMs, int AxisCount, DateTime Modified);
+/// <param name="Modified">When the video file last changed.</param>
+/// <param name="Added">When the video file was made in its folder, which is when it was copied or downloaded there.</param>
+/// <param name="Creator">Who its main script says made it, or null.</param>
+public sealed record VideoDetails(int? DurationMs, int AxisCount, DateTime Modified, DateTime Added = default, string? Creator = null);
 
 public enum ScriptFilter
 {
@@ -12,7 +14,10 @@ public enum ScriptFilter
     AnyScript,
     MultiAxis,
     SingleAxis,
-    NoScript
+    NoScript,
+
+    /// <summary>More than one script to pick from.</summary>
+    SeveralScripts
 }
 
 public enum FlagFilter
@@ -29,7 +34,8 @@ public enum PlayerSort
     Name,
     Length,
     Axes,
-    Modified
+    Modified,
+    Added
 }
 
 /// <summary>Which videos the player lists, and in what order. Remembered between launches.</summary>
@@ -48,6 +54,9 @@ public sealed class PlayerFilter
     /// <summary>Longest length shown, in minutes; null for no limit.</summary>
     public double? MaxMinutes { get; set; }
 
+    /// <summary>Only videos added in the last so many days; null for any time.</summary>
+    public int? AddedWithinDays { get; set; }
+
     public PlayerSort Sort { get; set; } = PlayerSort.Name;
 
     public bool Descending { get; set; }
@@ -57,16 +66,17 @@ public sealed class PlayerFilter
     /// <summary>Whether any filter beyond the default is in effect.</summary>
     public bool IsActive =>
         Text.Trim().Length > 0 || Script != ScriptFilter.All || Flags != FlagFilter.All
-        || MinMinutes is not null || MaxMinutes is not null;
+        || MinMinutes is not null || MaxMinutes is not null || AddedWithinDays is not null;
 
     /// <summary>
     /// Whether <paramref name="item"/> is shown. Until its details are read, what the file
     /// names say stands in: a per-axis file is multi-axis, and a length limit hides it, since
     /// its length is not known to be inside the limit.
     /// </summary>
-    public bool Matches(PlayerItem item, VideoDetails? details, bool favorite, bool flaggedForDelete) {
+    /// <param name="searched">What the words are looked for in; the name when omitted.</param>
+    public bool Matches(PlayerItem item, VideoDetails? details, bool favorite, bool flaggedForDelete, string? searched = null) {
         foreach (string word in Text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
-            if (!item.Name.Contains(word, StringComparison.OrdinalIgnoreCase)) return false;
+            if (!(searched ?? item.Name).Contains(word, StringComparison.OrdinalIgnoreCase)) return false;
         }
 
         int axes = AxisCountOf(item, details);
@@ -76,6 +86,7 @@ public sealed class PlayerFilter
             ScriptFilter.MultiAxis => axes > 1,
             ScriptFilter.SingleAxis => axes == 1,
             ScriptFilter.NoScript => axes == 0,
+            ScriptFilter.SeveralScripts => item.Versions.Count > 1,
             _ => true
         };
 
@@ -90,6 +101,8 @@ public sealed class PlayerFilter
         };
 
         if (!flagsOk) return false;
+
+        if (AddedWithinDays is { } days && !(details?.Added > DateTime.Now.AddDays(-days))) return false;
 
         if (MinMinutes is null && MaxMinutes is null) return true;
         if (details?.DurationMs is not { } duration) return false;
@@ -109,11 +122,18 @@ public sealed class PlayerFilter
         Func<PlayerItem, bool> favorite,
         Func<PlayerItem, bool> flaggedForDelete) {
         List<PlayerItem> shown = [.. items.Where(item => Matches(item, details(item), favorite(item), flaggedForDelete(item)))];
+        SortItems(shown, details);
 
+        return shown;
+    }
+
+    /// <summary>Puts <paramref name="shown"/> in the chosen order.</summary>
+    public void SortItems(List<PlayerItem> shown, Func<PlayerItem, VideoDetails?> details) {
         // Unknown lengths and dates sort last whichever way round.
         Comparison<PlayerItem> byKey = Sort switch {
             PlayerSort.Length => (a, b) => CompareKnown(details(a)?.DurationMs, details(b)?.DurationMs),
             PlayerSort.Axes => (a, b) => (Descending ? -1 : 1) * AxisCountOf(a, details(a)).CompareTo(AxisCountOf(b, details(b))),
+            PlayerSort.Added => (a, b) => CompareKnown(details(a)?.Added.Ticks, details(b)?.Added.Ticks),
             PlayerSort.Modified => (a, b) => CompareKnown(details(a)?.Modified.Ticks, details(b)?.Modified.Ticks),
             _ => (a, b) => (Descending ? -1 : 1) * StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name)
         };
@@ -124,7 +144,7 @@ public sealed class PlayerFilter
                 ? name
                 : StringComparer.OrdinalIgnoreCase.Compare(a.VideoPath, b.VideoPath));
 
-        return shown;
+        return;
 
         int CompareKnown(long? a, long? b) =>
             (a, b) switch {

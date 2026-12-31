@@ -21,11 +21,12 @@ public sealed class PlayerDetailsCache
     /// <summary>
     /// Bumped when what is measured changes, so older entries are measured again. 2: only
     /// movement axes are counted, so other versions of a script and vibration tracks are not.
+    /// 3: the script's creator and the date added are read too.
     /// </summary>
-    private const int CurrentVersion = 2;
+    private const int CurrentVersion = 3;
 
     /// <param name="Version">Which <see cref="CurrentVersion"/> measured it; 0 for entries from before versions.</param>
-    public sealed record Entry(string Stamp, int? DurationMs, int AxisCount, DateTime Modified, int Version = 0);
+    public sealed record Entry(string Stamp, int? DurationMs, int AxisCount, DateTime Modified, int Version = 0, DateTime Added = default, string? Creator = null);
 
     private PlayerDetailsCache(Dictionary<string, Entry> entries, string? path) {
         _entries = entries;
@@ -70,10 +71,11 @@ public sealed class PlayerDetailsCache
         }));
     }
 
-    public VideoDetails? Get(PlayerItem item, string stamp) {
+    /// <param name="anyVersion">Also give what an earlier version measured, to show until it is measured again.</param>
+    public VideoDetails? Get(PlayerItem item, string stamp, bool anyVersion = false) {
         lock (_lock) {
-            return _entries.TryGetValue(item.VideoPath, out Entry? entry) && entry.Stamp == stamp
-                ? new VideoDetails(entry.DurationMs, entry.AxisCount, entry.Modified)
+            return _entries.TryGetValue(item.VideoPath, out Entry? entry) && entry.Stamp == stamp && (anyVersion || entry.Version == CurrentVersion)
+                ? new VideoDetails(entry.DurationMs, entry.AxisCount, entry.Modified, entry.Added, entry.Creator)
                 : null;
         }
     }
@@ -92,7 +94,7 @@ public sealed class PlayerDetailsCache
     private static string VideoPart(string stamp) => stamp.Split('|')[0];
 
     public void Set(PlayerItem item, string stamp, VideoDetails details) {
-        lock (_lock) _entries[item.VideoPath] = new Entry(stamp, details.DurationMs, details.AxisCount, details.Modified, CurrentVersion);
+        lock (_lock) _entries[item.VideoPath] = new Entry(stamp, details.DurationMs, details.AxisCount, details.Modified, CurrentVersion, details.Added, details.Creator);
     }
 
     /// <summary>Writes the cache, dropping videos that are no longer in <paramref name="keep"/>.</summary>
@@ -132,15 +134,19 @@ public sealed class PlayerDetailsCache
         }
 
         int axes = 0;
+        string? creator = null;
 
         if (item.Scene is { } scene) {
             ScriptOverview overview = await ScriptAnalysis.LoadAsync(scene, cancellationToken);
+            creator = overview.Creator;
             // The stroke and every other movement axis; see FunscriptAxisMap.IsExtraMotionAxis.
             axes = overview.Tracks.Count(track => track.Axis == FunscriptAxisMap.RootAxisId || FunscriptAxisMap.IsExtraMotionAxis(track.Axis));
         }
 
-        DateTime modified = File.Exists(item.VideoPath) ? File.GetLastWriteTime(item.VideoPath) : DateTime.MinValue;
+        var file = new FileInfo(item.VideoPath);
 
-        return new VideoDetails(duration, axes, modified);
+        return file.Exists
+            ? new VideoDetails(duration, axes, file.LastWriteTime, file.CreationTime, creator)
+            : new VideoDetails(duration, axes, DateTime.MinValue, default, creator);
     }
 }

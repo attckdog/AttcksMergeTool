@@ -74,7 +74,7 @@ public class PlayerRobustnessTests
     [InlineData("Volume 75%", "Volume 75%%")]
     [InlineData("Muted", "Muted")]
     public void Percent_signs_are_escaped_for_the_picture(string text, string expected) =>
-        Assert.Equal(expected, PlayerForm.MarqueeText(text));
+        Assert.Equal(expected, PlayerView.MarqueeText(text));
 
     private static void Call(Control control, string method, object argument) =>
         control.GetType().GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(control, [argument]);

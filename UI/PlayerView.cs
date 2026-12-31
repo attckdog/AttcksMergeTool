@@ -9,21 +9,21 @@ using LogLevel = AttcksMergeTool.Services.LogLevel;
 namespace AttcksMergeTool.UI;
 
 /// <summary>
-/// Plays videos from any number of folders with their funscripts - found in any number of
-/// other folders - shown under the picture and, when a device is connected, sent to it as
-/// TCode in time with the video.
+/// Plays videos with their funscripts shown under the picture and, when a device is connected,
+/// sent to it as TCode in time with the video.
 /// </summary>
 /// <remarks>
-/// Split by concern: this file is the window, playback and the device; the library list,
-/// its filters and the flags are in <c>PlayerForm.Library.cs</c>, and the hotkeys in
-/// <c>PlayerForm.Keys.cs</c>.
+/// It plays on, and goes on driving the device, while another view is on show. Split by concern:
+/// this file is playback and the device, what plays next is in <c>PlayerView.Queue.cs</c> and the
+/// hotkeys in <c>PlayerView.Keys.cs</c>.
 /// </remarks>
-public sealed partial class PlayerForm : Form
+public sealed partial class PlayerView : UserControl
 {
     private const int SeekScale = 10_000;
 
-    private readonly Func<AppSettings> _settings;
+    private readonly VideoLibrary _library;
     private readonly Action _saveSettings;
+    private readonly ScriptPicker _scripts;
 
     private readonly LibVLC _libVlc;
     private readonly LibVLCSharp.Shared.MediaPlayer _player;
@@ -32,11 +32,14 @@ public sealed partial class PlayerForm : Form
     // --- Toolbar ---
 
     private readonly Button _btnSettings = NewButton("Settings...");
-    private readonly Button _btnRescan = NewButton("Rescan");
+    private readonly Button _btnScript = NewButton("Script \u25BE");
+    private readonly ContextMenuStrip _scriptMenu = new();
     private readonly Button _btnConnect = NewButton("Connect Device");
     private readonly Button _btnHome = NewButton("Home");
     private readonly Button _btnKeys = NewButton("Keys");
-    private readonly CheckBox _chkShowScript = new() { Text = "Show script", AutoSize = true, Margin = new Padding(15, 7, 5, 0) };
+    private readonly CheckBox _chkShowQueue = new() { Text = "Up next", AutoSize = true, Margin = new Padding(5, 7, 5, 0) };
+    private readonly CheckBox _chkShowScript = new() { Text = "Show script", AutoSize = true, Margin = new Padding(5, 7, 5, 0) };
+    private readonly ToolTip _toolTip = new() { AutoPopDelay = 10000, InitialDelay = 400 };
 
     private readonly Label _lblDevice = new() {
         AutoSize = true,
@@ -60,16 +63,9 @@ public sealed partial class PlayerForm : Form
     private readonly CheckBox _chkShuffle = new() { Text = "Shuffle", AutoSize = true, TabStop = false, Margin = new Padding(8, 7, 3, 0) };
     private readonly Button _btnFullscreen = NewButton("Fullscreen");
 
-    private readonly TrackBar _seek = new() {
-        Dock = DockStyle.Fill,
-        Maximum = SeekScale,
-        TickStyle = TickStyle.None,
-        SmallChange = 10,
-        LargeChange = 100,
-        TabStop = false
-    };
+    private readonly ThemeSlider _seek = new() { Maximum = SeekScale, Anchor = AnchorStyles.Left | AnchorStyles.Right, AccessibleName = "Position" };
 
-    private readonly TrackBar _volume = new() { Width = 120, Maximum = 100, TickStyle = TickStyle.None, TabStop = false };
+    private readonly ThemeSlider _volume = new() { Maximum = 100, Anchor = AnchorStyles.Left, AccessibleName = "Volume" };
     private readonly Label _lblTime = new() { AutoSize = true, Margin = new Padding(8, 8, 8, 0), Font = Theme.LogFont };
 
     private readonly ScriptWaveformView _scriptView = new() { Dock = DockStyle.Fill };
@@ -81,7 +77,7 @@ public sealed partial class PlayerForm : Form
     };
 
     private readonly TableLayoutPanel _stage = new() { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
-    private readonly FlowLayoutPanel _toolbar = new() { Dock = DockStyle.Top, Height = 48, Padding = new Padding(8), WrapContents = false };
+    private readonly BarPanel _toolbar = new(DockStyle.Top) { WrapContents = false };
     private readonly System.Windows.Forms.Timer _uiTimer = new() { Interval = 50 };
 
     private PlayerItem? _current;
@@ -94,13 +90,15 @@ public sealed partial class PlayerForm : Form
     private bool _disposed;
     private bool _seeking;
     private bool _fullscreen;
-    private FormWindowState _windowedState;
 
-    /// <param name="settings">The live settings. Read through a function because the options dialog replaces them.</param>
+    /// <summary>Set while the controls are being given the saved settings, so that is not taken as the user changing them.</summary>
+    private bool _loadingSettings;
+
     /// <param name="saveSettings">Writes the settings to disk.</param>
-    public PlayerForm(Func<AppSettings> settings, Action saveSettings) {
-        _settings = settings;
+    public PlayerView(VideoLibrary library, Action saveSettings) {
+        _library = library;
         _saveSettings = saveSettings;
+        _scripts = new ScriptPicker(library, this, ShowMessage);
 
         Core.Initialize();
         _libVlc = new LibVLC("--no-video-title-show");
@@ -117,14 +115,38 @@ public sealed partial class PlayerForm : Form
         _player.EncounteredError += (_, _) => OnUi(() => SetStatus($"Could not play {_current?.Name}.", LogLevel.Error));
         _player.LengthChanged += (_, _) => OnUi(FitScriptToVideo);
 
-        _detailsCache = PlayerDetailsCache.Load(MergeOptions.ResolvePath(PlayerDetailsCache.DefaultFileName));
-
         BuildUi();
+
+        _library.Changed += LibraryChanged;
+        _library.DetailsChanged += FillQueue;
     }
 
-    private PlayerSettings Settings => _settings().Player;
+    private PlayerSettings Settings => _library.Settings;
 
-    /// <summary>Runs <paramref name="action"/> on the UI thread, unless the window has gone.</summary>
+    /// <summary>The video playing or last played, or null.</summary>
+    public PlayerItem? Current => _current;
+
+    public bool IsPlaying => _player.IsPlaying;
+
+    /// <summary>Whether there is a video to pause, stop or carry on with.</summary>
+    public bool HasVideo => _current is not null && _player.Media is not null && _player.State is not (VLCState.Stopped or VLCState.Ended or VLCState.NothingSpecial);
+
+    /// <summary>Where the video has got to and how long it is, as shown.</summary>
+    public string TimeText => _lblTime.Text;
+
+    /// <summary>The device's sync while one is connected, for trying settings out on it.</summary>
+    public DeviceSync? Device => _runner?.Sync;
+
+    /// <summary>Raised to give the player the whole screen, or to take it back.</summary>
+    public event Action<bool>? FullscreenChanged;
+
+    /// <summary>Raised by the search key, whose field is in the library.</summary>
+    public event Action? SearchRequested;
+
+    /// <summary>Raised by the Settings button.</summary>
+    public event Action? SettingsRequested;
+
+    /// <summary>Runs <paramref name="action"/> on the UI thread, unless the view has gone.</summary>
     private void OnUi(Action action) {
         if (IsDisposed || !IsHandleCreated) return;
 
@@ -140,13 +162,11 @@ public sealed partial class PlayerForm : Form
     // --- Layout ---
 
     private void BuildUi() {
-        Text = "Player";
+        // Room for the splitter's minimums until the view is given its real size.
         Size = new Size(1600, 1000);
-        MinimumSize = new Size(900, 600);
-        StartPosition = FormStartPosition.CenterScreen;
+        Dock = DockStyle.Fill;
         BackColor = Theme.Window;
         ForeColor = Theme.Text;
-        KeyPreview = true;
 
         _btnPlay.BackColor = Theme.PrimaryAction;
 
@@ -165,30 +185,43 @@ public sealed partial class PlayerForm : Form
         _scriptView.Margin = new Padding(0, 4, 0, 0);
 
         _split.BackColor = Theme.Toolbar;
-        _split.Panel1.Controls.Add(BuildLibraryPanel());
+        _split.Panel1.Controls.Add(BuildQueuePanel());
         _split.Panel2.Controls.Add(_stage);
 
-        _toolbar.BackColor = Theme.Toolbar;
-        _toolbar.Controls.AddRange([_btnSettings, _btnRescan, _btnConnect, _btnHome, _lblDevice, _chkShowScript, _btnKeys, _lblMessage]);
+        _toolbar.Controls.AddRange([_btnConnect, _btnHome, _lblDevice]);
+        _toolbar.AddSeparator();
+        _toolbar.Controls.AddRange([_chkShowQueue, _chkShowScript, _btnScript]);
+        _toolbar.AddSeparator();
+        _toolbar.Controls.AddRange([_btnKeys, _btnSettings, _lblMessage]);
 
         foreach (Control control in _toolbar.Controls) control.TabStop = false;
 
-        _btnSettings.Click += (_, _) => OpenSettings();
-        _btnRescan.Click += async (_, _) => await ScanAsync(full: true);
+        Theme.StyleMenu(_scriptMenu);
+        _btnScript.Enabled = false;
+        _btnScript.Click += (_, _) => {
+            if (_current is not { } item) return;
+
+            _scripts.FillMenu(_scriptMenu.Items, item);
+            _scriptMenu.Show(_btnScript, new Point(0, _btnScript.Height));
+        };
+        _btnSettings.Click += (_, _) => SettingsRequested?.Invoke();
         _btnConnect.Click += (_, _) => ToggleDevice();
         _btnHome.Click += (_, _) => HomeDevice();
-        _btnKeys.Click += (_, _) => ShowKeys();
+        _btnKeys.Click += (_, _) => ShowKeys(this);
         _btnHome.Enabled = false;
 
         _chkShowScript.CheckedChanged += (_, _) => {
-            Settings.ShowScript = _chkShowScript.Checked;
+            if (!_loadingSettings) Settings.ShowScript = _chkShowScript.Checked;
             ApplyScriptVisibility();
         };
 
-        _uiTimer.Tick += (_, _) => {
-            UpdateTransport();
-            RefreshListIfDetailsChanged();
+        _chkShowQueue.CheckedChanged += (_, _) => {
+            if (!_loadingSettings) Settings.ShowQueue = _chkShowQueue.Checked;
+            _split.Panel1Collapsed = _fullscreen || !_chkShowQueue.Checked;
         };
+        _toolTip.SetToolTip(_chkShowQueue, "The videos that play after this one.");
+
+        _uiTimer.Tick += (_, _) => UpdateTransport();
 
         Controls.Add(_split);
         Controls.Add(_toolbar);
@@ -209,8 +242,7 @@ public sealed partial class PlayerForm : Form
         for (int i = 0; i < 10; i++) bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         bar.ColumnStyles[6] = new ColumnStyle(SizeType.Percent, 100);
 
-        _seek.BackColor = Theme.Toolbar;
-        _volume.BackColor = Theme.Toolbar;
+        _volume.Width = LogicalToDeviceUnits(90);
 
         _btnPrevious.Click += (_, _) => PlayRelative(-1);
         _btnPlay.Click += (_, _) => TogglePlay();
@@ -219,11 +251,13 @@ public sealed partial class PlayerForm : Form
         _btnFullscreen.Click += (_, _) => ToggleFullscreen();
 
         _chkShuffle.CheckedChanged += (_, _) => {
+            if (_loadingSettings) return;
+
             Settings.Shuffle = _chkShuffle.Checked;
-            _shuffle.Reset(_current?.VideoPath);
+            _queue.RestartShuffle();
             _saveSettings();
         };
-        _toolTip.SetToolTip(_chkShuffle, "Play the videos in the list in a random order, each one once. (R)");
+        _toolTip.SetToolTip(_chkShuffle, "Play the videos up next in a random order, each one once. (R)");
 
         foreach (Button button in new[] { _btnPrevious, _btnPlay, _btnStop, _btnNext, _btnFullscreen }) button.TabStop = false;
 
@@ -235,44 +269,60 @@ public sealed partial class PlayerForm : Form
 
         _volume.ValueChanged += (_, _) => {
             _player.Volume = _volume.Value;
-            Settings.Volume = _volume.Value;
+            if (!_loadingSettings) Settings.Volume = _volume.Value;
         };
 
         bar.Controls.AddRange([_btnPrevious, _btnPlay, _btnStop, _btnNext, _chkShuffle, _lblTime, _seek,
-            new Label { Text = "Vol", AutoSize = true, Margin = new Padding(8, 8, 0, 0) }, _volume, _btnFullscreen]);
+            new Label { Text = "Volume", AutoSize = true, Margin = new Padding(8, 0, 0, 0) }, _volume, _btnFullscreen]);
+
+        // Every control in the middle of the strip, whatever its height.
+        foreach (Control control in bar.Controls) {
+            control.Margin = new Padding(control.Margin.Left, 2, control.Margin.Right, 2);
+            if (control != _seek) control.Anchor = AnchorStyles.Left;
+        }
 
         return bar;
     }
 
-    private static Button NewButton(string caption) => new() {
+    private static Button NewButton(string caption) => new ThemeButton {
         Text = caption,
         AutoSize = true,
-        ForeColor = Color.White,
-        BackColor = Theme.SecondaryAction,
-        FlatStyle = FlatStyle.Flat,
         Margin = new Padding(3, 2, 3, 2)
     };
 
-    protected override async void OnShown(EventArgs e) {
-        base.OnShown(e);
+    protected override void OnLoad(EventArgs e) {
+        base.OnLoad(e);
 
-        _split.Panel1MinSize = 260;
-        _split.SplitterDistance = LogicalToDeviceUnits(330);
+        // Once the view has the size the window gives it.
+        BeginInvoke(() => {
+            _split.Panel1MinSize = LogicalToDeviceUnits(180);
+            _split.SplitterDistance = Math.Min(LogicalToDeviceUnits(300), _split.Width / 3);
+            ApplyScriptVisibility();
+        });
 
-        _chkShowScript.Checked = Settings.ShowScript;
-        _volume.Value = Settings.Volume;
-        _chkShuffle.Checked = Settings.Shuffle;
-        LoadFilterControls();
-        LoadPlaylists();
-        ApplyScriptVisibility();
+        LoadSettings();
         _uiTimer.Start();
+    }
 
-        if (Settings.VideoFolders.Count == 0) {
-            _lblLibrary.Text = "Add your video folders in Settings.";
-            OpenSettings();
-        } else {
-            await OpenLibraryAsync();
+    /// <summary>Gives the controls the saved settings.</summary>
+    private void LoadSettings() {
+        _loadingSettings = true;
+
+        try {
+            _chkShowScript.Checked = Settings.ShowScript;
+            _chkShowQueue.Checked = Settings.ShowQueue;
+            _split.Panel1Collapsed = _fullscreen || !Settings.ShowQueue;
+            _volume.Value = Settings.Volume;
+            _chkShuffle.Checked = Settings.Shuffle;
+        } finally {
+            _loadingSettings = false;
         }
+    }
+
+    /// <summary>Takes up changed settings: a running device gets ranges, offset and rate straight away.</summary>
+    public void SettingsReplaced() {
+        LoadSettings();
+        if (_runner is { } runner) ApplyDeviceSettings(runner.Sync);
     }
 
     /// <summary>
@@ -292,40 +342,19 @@ public sealed partial class PlayerForm : Form
         _stage.RowStyles[1].Height = show ? ScriptPanelHeight() : 0;
     }
 
-    private void OpenSettings() {
-        using var dialog = new PlayerSettingsForm(Settings);
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
-
-        bool foldersChanged = !Settings.VideoFolders.SequenceEqual(dialog.Result.VideoFolders)
-                              || !Settings.ScriptFolders.SequenceEqual(dialog.Result.ScriptFolders)
-                              || Settings.IncludeSubfolders != dialog.Result.IncludeSubfolders;
-
-        _settings().Player = dialog.Result;
-        _saveSettings();
-
-        // A running device picks up ranges, offset and rate straight away.
-        if (_runner is { } runner) ApplyDeviceSettings(runner.Sync);
-
-        if (foldersChanged) _ = ScanAsync(full: false);
-    }
-
     // --- Playback ---
 
     private void Play(PlayerItem item) {
         if (!File.Exists(item.VideoPath)) {
-            SetStatus($"{item.Name} is no longer at {item.VideoPath}. Rescan to refresh the list.", LogLevel.Warning);
+            SetStatus($"{item.Name} is no longer at {item.VideoPath}. Rescan the library to refresh it.", LogLevel.Warning);
             return;
         }
 
         _current = item;
-        _shuffle.Record(item.VideoPath);
-        _overview = null;
-        _scriptView.Overview = null;
-        _scriptView.EmptyMessage = item.Scene is null ? "No funscript for this video." : "Reading script...";
-        if (_runner is { } runner) runner.Sync.Script = null;
-
-        Text = $"Player - {item.Name}";
-        FillList();
+        _queue.Started(item.VideoPath);
+        UpdateScriptButton();
+        FillQueue();
+        ShowCurrentInQueue();
 
         Media? previous = _media;
         _media = new Media(_libVlc, item.VideoPath, FromType.FromPath);
@@ -334,7 +363,68 @@ public sealed partial class PlayerForm : Form
         previous?.Dispose();
 
         // The keys belong to the player once something is playing, not to the list.
-        ActiveControl = null;
+        ReleaseFocus();
+
+        ShowScriptOf(item);
+        ReadAuthors(item);
+    }
+
+    /// <summary>Takes the focus off the queue or a field, so that the hotkeys have the keys.</summary>
+    private void ReleaseFocus() {
+        if (ContainsFocus && FindForm() is { } window) window.ActiveControl = null;
+    }
+
+    private async void ReadAuthors(PlayerItem item) {
+        await _scripts.ReadAuthorsAsync(item);
+        if (!IsDisposed) UpdateScriptButton();
+    }
+
+    private void UpdateScriptButton() {
+        PlayerItem? item = _current;
+        bool several = item is { Versions.Count: > 1 };
+
+        _btnScript.Enabled = item is not null;
+        _btnScript.Text = several ? $"Script {item!.VersionIndex + 1}/{item.Versions.Count} \u25BE" : "Script \u25BE";
+        _toolTip.SetToolTip(_btnScript, several
+            ? $"{_scripts.LabelOf(item!, item!.Versions[Math.Max(0, item.VersionIndex)])}\nPick another of this video's scripts. (V)"
+            : "Add another script for this video.");
+    }
+
+    /// <summary>Reads the playing video's script again, if it is one of these, whose scripts have gained axes.</summary>
+    public void ScriptsWritten(IReadOnlySet<string> videos) {
+        if (_current is { Scene: { } scene } current && videos.Contains(current.VideoPath)) LoadScript(current, scene);
+    }
+
+    /// <summary>Lets go of the file being played, if it is one of these, so that it can be deleted.</summary>
+    public void Release(IEnumerable<PlayerItem> items) {
+        if (_current is not { } playing || !items.Any(item => SamePath(item, playing))) return;
+
+        StopPlayback();
+        _current = null;
+        ShowNoScript();
+        UpdateScriptButton();
+    }
+
+    private void ShowNoScript() {
+        _overview = null;
+        _scriptView.Overview = null;
+        if (_runner is { } runner) runner.Sync.Script = null;
+    }
+
+    /// <summary>The video playing, as a scan or a pick has made it, with its script if that is another one now.</summary>
+    private void SetCurrent(PlayerItem item) {
+        string? before = _current?.ScriptKey;
+        _current = item;
+        UpdateScriptButton();
+
+        if (!string.Equals(before, item.ScriptKey, StringComparison.OrdinalIgnoreCase)) ShowScriptOf(item);
+    }
+
+    private static bool SamePath(PlayerItem a, PlayerItem b) => string.Equals(a.VideoPath, b.VideoPath, StringComparison.OrdinalIgnoreCase);
+
+    private void ShowScriptOf(PlayerItem item) {
+        ShowNoScript();
+        _scriptView.EmptyMessage = item.Scene is null ? "No funscript for this video." : "Reading script...";
 
         if (item.Scene is { } scene) LoadScript(item, scene);
     }
@@ -348,6 +438,9 @@ public sealed partial class PlayerForm : Form
 
         // By path: a library scan finishing meanwhile swaps in a new item for the same video.
         if (_current is not { } current || !SamePath(current, item)) return;
+
+        // Another script was picked meanwhile, and may have been read first.
+        if (!string.Equals(current.ScriptKey, ScriptVersion.KeyOf(scene), StringComparison.OrdinalIgnoreCase)) return;
 
         _overview = overview;
         if (_runner is { } active) active.Sync.Script = overview;
@@ -368,15 +461,10 @@ public sealed partial class PlayerForm : Form
         ApplyScriptVisibility();
     }
 
-    private void TogglePlay() {
+    public void TogglePlay() {
         if (_player.Media is null) {
-            if (Settings.Shuffle && _lstVideos.SelectedItems.Count == 0) {
-                PlayRelative(1);
-                return;
-            }
-
-            if (_lstVideos.SelectedItems.Count == 0 && _lstVideos.Items.Count > 0) _lstVideos.Items[0].Selected = true;
-            PlaySelected();
+            if (SelectedItem is { } item) Play(item);
+            else PlayRelative(1);
             return;
         }
 
@@ -389,7 +477,7 @@ public sealed partial class PlayerForm : Form
         }
     }
 
-    private void StopPlayback() {
+    public void StopPlayback() {
         _player.Stop();
         HomeDevice();
     }
@@ -483,8 +571,8 @@ public sealed partial class PlayerForm : Form
     }
 
     /// <summary>
-    /// Reads the funscripts that axes loop as motion, in the background; until they are read, or
-    /// if one cannot be, that axis simply has no motion.
+    /// Reads the funscripts that axes loop as motion, and the learned patterns, in the background;
+    /// until they are read, or if one cannot be, that axis simply has no motion.
     /// </summary>
     private async void LoadLoopScripts(DeviceSync sync, PlayerSettings settings) {
         string[] paths = [.. settings.Axes
@@ -508,6 +596,15 @@ public sealed partial class PlayerForm : Form
         }
 
         sync.LoopScripts = loaded;
+
+        if (settings.Axes.Any(axis => axis.Enabled && axis.Motion.Kind == MotionKind.Learned)) {
+            string path = MergeOptions.ResolvePath(MotionPatternLibrary.DefaultFileName);
+            sync.Patterns = await Task.Run(() => MotionPatternLibrary.Load(path));
+
+            if (sync.Patterns is null) {
+                SetDeviceStatus("No motion patterns learned yet: use Learn from My Scripts in an axis's Motion settings.", Theme.ForLogLevel(LogLevel.Warning));
+            }
+        }
 
         if (unreadable.Count > 0) {
             SetDeviceStatus($"Motion script not usable (missing, unreadable or under two keyframes): {string.Join(", ", unreadable)}",
@@ -562,8 +659,8 @@ public sealed partial class PlayerForm : Form
     }
 
     private void SetStatus(string message, LogLevel level) {
-        _lblLibrary.Text = message;
-        _lblLibrary.ForeColor = Theme.ForLogLevel(level);
+        _lblMessage.Text = message;
+        _lblMessage.ForeColor = Theme.ForLogLevel(level);
     }
 
     // --- Fullscreen and closing ---
@@ -572,50 +669,39 @@ public sealed partial class PlayerForm : Form
     private void ToggleFullscreen() {
         _fullscreen = !_fullscreen;
 
-        if (_fullscreen) {
-            _windowedState = WindowState;
-            WindowState = FormWindowState.Normal;
-            FormBorderStyle = FormBorderStyle.None;
-            WindowState = FormWindowState.Maximized;
-        } else {
-            FormBorderStyle = FormBorderStyle.Sizable;
-            WindowState = _windowedState;
-        }
+        FullscreenChanged?.Invoke(_fullscreen);
 
         _toolbar.Visible = !_fullscreen;
-        _split.Panel1Collapsed = _fullscreen;
+        _split.Panel1Collapsed = _fullscreen || !_chkShowQueue.Checked;
         _btnFullscreen.Text = _fullscreen ? "Exit Fullscreen" : "Fullscreen";
         ApplyScriptVisibility();
     }
 
-    protected override void OnFormClosing(FormClosingEventArgs e) {
+    /// <summary>Homes the device and lets it go, for the window closing.</summary>
+    public void Shutdown() {
         _uiTimer.Stop();
-        _closing.Cancel();
-        CancelDetailScan();
         Disconnect("Device disconnected.", Theme.MutedText);
-        SaveFilter();
-        _saveSettings();
-        _detailsCache.Save(_items);
-
-        base.OnFormClosing(e);
     }
 
     /// <remarks>
-    /// Runs once only. A form shown without a dialog is disposed by Windows Forms as it closes,
-    /// and anyone holding it may dispose it as well; a second <c>Stop</c> on the freed VLC
-    /// player is an access violation that takes the whole app down.
+    /// Runs once only. The window disposes its views as it closes, and anyone holding one may
+    /// dispose it as well; a second <c>Stop</c> on the freed VLC player is an access violation
+    /// that takes the whole app down.
     /// </remarks>
     protected override void Dispose(bool disposing) {
         if (disposing && !_disposed) {
             _disposed = true;
 
-            // Normally done as the window closes, but a form can be disposed without closing, and
-            // the sync thread must not read the VLC player once it is freed.
+            _library.Changed -= LibraryChanged;
+            _library.DetailsChanged -= FillQueue;
+
+            // Normally done as the window closes, but the sync thread must not read the VLC player
+            // once it is freed.
             ReleaseDevice();
 
             _uiTimer.Dispose();
-            _detailScan?.Dispose();
-            _closing.Dispose();
+            _toolTip.Dispose();
+            _scriptMenu.Dispose();
 
             // Stop before disposing: VLC tears down the output window on Stop, and the view must
             // still exist for it.

@@ -15,6 +15,8 @@ public sealed class MergeCoordinator
     private readonly IProcessRunner _runner;
     private readonly IMediaProbe _probe;
     private readonly AudioLibrary _audio;
+    private readonly MergeProject? _project;
+    private readonly bool _scriptOnly;
 
     /// <summary>
     /// The video paths in the order the window listed them, which is the order the merge
@@ -30,13 +32,20 @@ public sealed class MergeCoordinator
     /// threads never read a collection the UI thread might be mutating.
     /// </param>
     /// <param name="audio">The library voice clips are drawn from. Omitted, nothing is injected.</param>
+    /// <param name="project">The videos to merge, wherever they are. Omitted, the input folder is merged.</param>
+    /// <param name="scriptOnly">
+    /// Stop once the script is written. The videos still set the timeline, but none is encoded,
+    /// so the script keeps the source videos' durations.
+    /// </param>
     public MergeCoordinator(
         IJobLogger logger,
         MergeOptions options,
         IReadOnlyList<VideoSegmentSettings> videoSettings,
         IProcessRunner? runner = null,
         IMediaProbe? probe = null,
-        AudioLibrary? audio = null) {
+        AudioLibrary? audio = null,
+        MergeProject? project = null,
+        bool scriptOnly = false) {
         _logger = logger;
         _options = options;
         _trims = new TrimLookup(videoSettings);
@@ -49,6 +58,8 @@ public sealed class MergeCoordinator
         // honoured; Default is hard-wired to the bare name and would quietly ignore it.
         _probe = probe ?? new FFprobe(_runner, options.FfprobePath);
         _audio = audio ?? AudioLibrary.Empty;
+        _project = project;
+        _scriptOnly = scriptOnly;
     }
 
     /// <summary>
@@ -60,7 +71,10 @@ public sealed class MergeCoordinator
         CancellationToken cancellationToken = default) {
         // Named individually: with both configurable, "not found" has to say which one and
         // which path was tried, or a typo in the options reads as a missing install.
-        foreach (string tool in new[] { _options.FfmpegPath, _options.FfprobePath }) {
+        // A script-only run encodes nothing, but still reads the videos' durations.
+        string[] tools = _scriptOnly ? [_options.FfprobePath] : [_options.FfmpegPath, _options.FfprobePath];
+
+        foreach (string tool in tools) {
             if (await _runner.CommandExistsAsync(tool, cancellationToken)) continue;
 
             _logger.Log(
@@ -70,44 +84,8 @@ public sealed class MergeCoordinator
             return false;
         }
 
-        if (!Directory.Exists(_options.InputFolder)) {
-            _logger.Log($"Folder '{_options.InputFolder}' not found. Creating it...", LogLevel.Warning);
-            Directory.CreateDirectory(_options.InputFolder);
-            _logger.Log("Please put your files in that folder and run this again.", LogLevel.Warning);
-            return false;
-        }
+        if ((_project is null ? PlanInputFolder() : PlanProject(_project)) is not { } plan) return false;
 
-        // Scanned here rather than inside SceneScriptIndex.Build(folder) so both listings come
-        // from one walk of the folder, and so the ambiguity check below can see both of them.
-        InputScan scan = _options.InputScan;
-        List<string> scriptFiles = MediaFileScanner.FindFunscripts(_options.InputFolder, scan);
-        List<string> scannedVideos = MediaFileScanner.FindVideos(
-            _options.InputFolder, _options.VideoExtensions, scan);
-
-        ReportAmbiguousNames(scannedVideos, scriptFiles);
-
-        // Classified against every video, disabled ones included: a disabled video still owns
-        // its scene name, and without it there its axis scripts would be read as scenes.
-        List<SceneScripts> scenes = SceneScriptIndex.Build(scriptFiles, scannedVideos);
-        List<string> videoFiles = InConfiguredOrder(LeaveOutDisabled(scannedVideos, scenes));
-
-        // Checked before the plan: with no videos left it would fall back to a script-only
-        // merge, and put back every scene the user had just switched off.
-        if (scannedVideos.Count > 0 && videoFiles.Count == 0) {
-            _logger.Log(
-                "Nothing to merge: every video is disabled. Right-click one in the list to enable it.",
-                LogLevel.Warning);
-            return false;
-        }
-
-        if (scenes.Count == 0 && videoFiles.Count == 0) {
-            _logger.Log(
-                $"Nothing to merge: '{_options.InputFolder}' contains no funscripts and no videos.",
-                LogLevel.Warning);
-            return false;
-        }
-
-        TimelinePlan plan = TimelinePlan.Build(scenes, videoFiles, _options.SkipVideosWithoutScripts);
         await plan.ReportAsync(_logger, cancellationToken);
 
         if (plan.Entries.Count == 0) {
@@ -116,6 +94,8 @@ public sealed class MergeCoordinator
 
             return false;
         }
+
+        if (_scriptOnly) return await MergeScriptOnlyAsync(plan, progress, cancellationToken);
 
         // Taken from the plan rather than from the scan: the plan is what decided which videos
         // are on the timeline, and an encode working from a different list would put scenes in
@@ -160,6 +140,113 @@ public sealed class MergeCoordinator
 
         _logger.Log($"{Environment.NewLine}All operations complete!", LogLevel.Heading);
         return true;
+    }
+
+    /// <summary>Merges the scripts of <paramref name="plan"/> and leaves the videos alone.</summary>
+    private async Task<bool> MergeScriptOnlyAsync(
+        TimelinePlan plan,
+        IProgress<MergeProgress>? progress,
+        CancellationToken cancellationToken) {
+        // Otherwise the run would write a script with nothing in it, perhaps over a good one.
+        if (plan.Entries.All(entry => entry.Scripts is null)) {
+            _logger.Log("Nothing to merge: none of the videos has a funscript.", LogLevel.Warning);
+            return false;
+        }
+
+        await new FunscriptMerger(_logger, _options, _trims, _probe).MergeAsync(plan.Entries, progress, cancellationToken);
+
+        _logger.Log($"{Environment.NewLine}Funscript merged. No video was encoded.", LogLevel.Heading);
+        return true;
+    }
+
+    /// <summary>
+    /// The timeline of a project's videos, in the window's order, or null when there is nothing to
+    /// merge or the merge would write over one of its own sources.
+    /// </summary>
+    private TimelinePlan? PlanProject(MergeProject project) {
+        IReadOnlyList<MergeProjectScene> scenes = project.CurrentScenes(_options.VideoExtensions);
+        var present = new HashSet<string>(scenes.Select(scene => scene.VideoPath), StringComparer.OrdinalIgnoreCase);
+
+        foreach (MergeProjectScene gone in project.Scenes.Where(scene => !present.Contains(scene.VideoPath))) {
+            _logger.Log($"  -> Skipping '{gone.VideoPath}': it is no longer there.", LogLevel.Warning);
+        }
+
+        if (scenes.Count == 0) {
+            _logger.Log($"Nothing to merge: none of the videos of '{project.Name}' can be found.", LogLevel.Warning);
+            return null;
+        }
+
+        foreach (string path in present.Where(_disabledVideos.Contains)) {
+            _logger.Log($"  -> Skipping video '{Path.GetFileNameWithoutExtension(path)}': it is disabled in the video list.", LogLevel.Warning);
+        }
+
+        var byPath = scenes.ToDictionary(scene => scene.VideoPath, StringComparer.OrdinalIgnoreCase);
+        List<string> videos = InConfiguredOrder([.. scenes.Select(scene => scene.VideoPath).Where(path => !_disabledVideos.Contains(path))]);
+
+        if (videos.Count == 0) {
+            _logger.Log("Nothing to merge: every video is disabled. Right-click one in the list to enable it.", LogLevel.Warning);
+            return null;
+        }
+
+        // The sources can be anywhere, the output folder included.
+        string? clash = scenes
+            .SelectMany(scene => (scene.Scripts?.SiblingScriptPaths ?? []).Append(scene.VideoPath).Append(scene.Scripts?.MainScriptPath))
+            .OfType<string>()
+            .FirstOrDefault(path => SameFile(path, _options.OutputScriptPath) || (!_scriptOnly && SameFile(path, _options.OutputVideoPath)));
+
+        if (clash is not null) {
+            _logger.Log($"Error: the merge would overwrite '{clash}', one of the files it is made from. Change the output name.", LogLevel.Error);
+            return null;
+        }
+
+        return TimelinePlan.Build(
+            [.. videos.Select(path => new TimelineEntry(Path.GetFileNameWithoutExtension(path), byPath[path].Scripts, path))],
+            _options.SkipVideosWithoutScripts);
+    }
+
+    private static bool SameFile(string a, string b) =>
+        string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The timeline of everything in the input folder, or null when there is nothing to merge.</summary>
+    private TimelinePlan? PlanInputFolder() {
+        if (!Directory.Exists(_options.InputFolder)) {
+            _logger.Log($"Folder '{_options.InputFolder}' not found. Creating it...", LogLevel.Warning);
+            Directory.CreateDirectory(_options.InputFolder);
+            _logger.Log("Please put your files in that folder and run this again.", LogLevel.Warning);
+            return null;
+        }
+
+        // Scanned here rather than inside SceneScriptIndex.Build(folder) so both listings come
+        // from one walk of the folder, and so the ambiguity check below can see both of them.
+        InputScan scan = _options.InputScan;
+        List<string> scriptFiles = MediaFileScanner.FindFunscripts(_options.InputFolder, scan);
+        List<string> scannedVideos = MediaFileScanner.FindVideos(
+            _options.InputFolder, _options.VideoExtensions, scan);
+
+        ReportAmbiguousNames(scannedVideos, scriptFiles);
+
+        // Classified against every video, disabled ones included: a disabled video still owns
+        // its scene name, and without it there its axis scripts would be read as scenes.
+        List<SceneScripts> scenes = SceneScriptIndex.Build(scriptFiles, scannedVideos);
+        List<string> videoFiles = InConfiguredOrder(LeaveOutDisabled(scannedVideos, scenes));
+
+        // Checked before the plan: with no videos left it would fall back to a script-only
+        // merge, and put back every scene the user had just switched off.
+        if (scannedVideos.Count > 0 && videoFiles.Count == 0) {
+            _logger.Log(
+                "Nothing to merge: every video is disabled. Right-click one in the list to enable it.",
+                LogLevel.Warning);
+            return null;
+        }
+
+        if (scenes.Count == 0 && videoFiles.Count == 0) {
+            _logger.Log(
+                $"Nothing to merge: '{_options.InputFolder}' contains no funscripts and no videos.",
+                LogLevel.Warning);
+            return null;
+        }
+
+        return TimelinePlan.Build(scenes, videoFiles, _options.SkipVideosWithoutScripts);
     }
 
     /// <summary>

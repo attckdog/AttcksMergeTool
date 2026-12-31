@@ -297,7 +297,6 @@ public sealed partial class OptionsForm : Form
     // --- Settings to controls and back ---
 
     private void LoadFrom(AppSettings settings) {
-        _txtInputFolder.Text = settings.InputFolder;
         _txtAudioFolder.Text = settings.AudioFolder;
         _chkIncludeSubfolders.Checked = settings.IncludeInputSubfolders;
         _txtTempFolder.Text = settings.TempFolder;
@@ -337,11 +336,10 @@ public sealed partial class OptionsForm : Form
     }
 
     /// <summary>
-    /// Writes the controls back. The window bounds are deliberately not touched - they are
-    /// owned by the main window, and this dialog only exposes the switch that governs them.
+    /// Writes the controls back. The window bounds and the input folder are deliberately not
+    /// touched - they are owned by the main window.
     /// </summary>
     private void ApplyTo(AppSettings settings) {
-        settings.InputFolder = _txtInputFolder.Text;
         settings.AudioFolder = _txtAudioFolder.Text;
         settings.IncludeInputSubfolders = _chkIncludeSubfolders.Checked;
         settings.TempFolder = _txtTempFolder.Text;

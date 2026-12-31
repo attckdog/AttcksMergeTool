@@ -67,6 +67,14 @@ public sealed record TimelinePlan(
 
         List<SceneScripts> skippedScenes = scenes.Where(scene => !paired.Contains(scene.Name)).ToList();
 
+        return Build(entries, skipUnscriptedVideos, skippedScenes);
+    }
+
+    /// <summary>The plan for scenes already paired with their scripts, in order, as in a <see cref="MergeProject"/>.</summary>
+    public static TimelinePlan Build(
+        IReadOnlyList<TimelineEntry> entries, bool skipUnscriptedVideos, IReadOnlyList<SceneScripts>? skipped = null) {
+        IReadOnlyList<SceneScripts> skippedScenes = skipped ?? [];
+
         if (!skipUnscriptedVideos) return new TimelinePlan(entries, skippedScenes, []);
 
         // Partitioned rather than filtered away, so the report can still name what went and why.
@@ -90,7 +98,7 @@ public sealed record TimelinePlan(
 
         foreach (TimelineEntry entry in SkippedVideos) {
             logger.Log(
-                $"  -> Skipping video '{entry.Name}': no funscript of that name is in the input folder.",
+                $"  -> Skipping video '{entry.Name}': no funscript of that name was found.",
                 LogLevel.Warning);
         }
 

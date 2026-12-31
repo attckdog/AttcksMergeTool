@@ -12,6 +12,9 @@ public sealed class FolderListEditor : UserControl
         ForeColor = Theme.Text
     };
 
+    /// <summary>The least height that shows both buttons in full, for where room is short.</summary>
+    public static int CompactHeight => 2 * (NewButton("Remove").GetPreferredSize(Size.Empty).Height + 4);
+
     public FolderListEditor() {
         Height = 120;
         Margin = new Padding(0, 4, 6, 4);
@@ -65,12 +68,9 @@ public sealed class FolderListEditor : UserControl
         if (_list.Items.Count > 0) _list.SelectedIndex = Math.Min(index, _list.Items.Count - 1);
     }
 
-    private static Button NewButton(string caption) => new() {
+    private static Button NewButton(string caption) => new ThemeButton {
         Text = caption,
         AutoSize = true,
-        ForeColor = Color.White,
-        BackColor = Theme.SecondaryAction,
-        FlatStyle = FlatStyle.Flat,
         Margin = new Padding(0, 0, 0, 4)
     };
 }

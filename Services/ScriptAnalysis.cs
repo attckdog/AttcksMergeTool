@@ -7,7 +7,8 @@ namespace AttcksMergeTool.Services;
 /// <summary>One axis of a scene, ready to draw: its keyframes in time order and their speeds.</summary>
 /// <param name="Axis">The canonical axis code, such as L0 or R1, or a custom axis name as given.</param>
 /// <param name="SourcePath">The file the keyframes came from.</param>
-public sealed record AxisTrack(string Axis, string SourcePath, IReadOnlyList<ActionPoint> Actions)
+/// <param name="Generated">Whether the file says it was made up by <see cref="LearnedMotionExporter"/>.</param>
+public sealed record AxisTrack(string Axis, string SourcePath, IReadOnlyList<ActionPoint> Actions, bool Generated = false)
 {
     public int ActionCount => Actions.Count;
 
@@ -21,7 +22,11 @@ public sealed record AxisTrack(string Axis, string SourcePath, IReadOnlyList<Act
 /// <summary>Every axis of one scene, on a shared timeline.</summary>
 /// <param name="Title">The main script's file name, or the scene name when there is none.</param>
 /// <param name="DurationMs">The timeline's length: the video's, when the script records it, else the last keyframe.</param>
-public sealed record ScriptOverview(string Title, IReadOnlyList<AxisTrack> Tracks, int DurationMs);
+public sealed record ScriptOverview(string Title, IReadOnlyList<AxisTrack> Tracks, int DurationMs)
+{
+    /// <summary>Who the main script says made it, or null.</summary>
+    public string? Creator { get; init; }
+}
 
 /// <summary>Reads a scene's scripts and works out the numbers the script viewer draws.</summary>
 public static class ScriptAnalysis
@@ -122,21 +127,25 @@ public static class ScriptAnalysis
     public static async Task<ScriptOverview> LoadAsync(SceneScripts scene, CancellationToken cancellationToken = default) {
         var tracks = new List<AxisTrack>();
         int durationMs = 0;
+        string? creator = null;
 
-        void Add(string axis, string source, List<ActionPoint>? actions) {
+        void Add(string axis, string source, List<ActionPoint>? actions, bool generated) {
             if (actions is not { Count: > 0 }) return;
             if (tracks.Any(track => string.Equals(track.Axis, axis, StringComparison.OrdinalIgnoreCase))) return;
 
-            tracks.Add(new AxisTrack(axis, source, [.. actions.OrderBy(action => action.At)]));
+            tracks.Add(new AxisTrack(axis, source, [.. actions.OrderBy(action => action.At)], generated));
         }
 
         if (scene.MainScriptPath is { } main && await TryReadAsync(main, cancellationToken) is { } script) {
-            Add(FunscriptAxisMap.RootAxisId, main, script.Actions);
+            // A merge carries its sources' tags over, so its axes may be made up in part.
+            bool generated = LearnedMotionExporter.IsGenerated(script);
+            Add(FunscriptAxisMap.RootAxisId, main, script.Actions, generated: false);
 
             foreach (FunscriptAxis axis in script.Axes ?? []) {
-                Add(FunscriptAxisMap.Resolve(axis.Id, axis.Id), main, axis.Actions);
+                Add(FunscriptAxisMap.Resolve(axis.Id, axis.Id), main, axis.Actions, generated);
             }
 
+            creator = script.Metadata?.Creator?.Trim() is { Length: > 0 } name ? name : null;
             if (script.Metadata is { Duration: > 0 } metadata) durationMs = ToMs(metadata.Duration);
         }
 
@@ -144,7 +153,7 @@ public static class ScriptAnalysis
             if (await TryReadAsync(sibling, cancellationToken) is not { } axisScript) continue;
 
             string alias = SceneScriptIndex.AxisAliasOf(scene, sibling);
-            Add(FunscriptAxisMap.Resolve(alias, alias), sibling, axisScript.Actions);
+            Add(FunscriptAxisMap.Resolve(alias, alias), sibling, axisScript.Actions, LearnedMotionExporter.IsGenerated(axisScript));
         }
 
         int lastAction = tracks.Count == 0 ? 0 : tracks.Max(track => track.Actions[^1].At);
@@ -155,7 +164,7 @@ public static class ScriptAnalysis
 
         string title = scene.MainScriptPath is { } path ? Path.GetFileName(path) : scene.Name;
 
-        return new ScriptOverview(title, [.. tracks.OrderBy(track => OrderOf(track.Axis)).ThenBy(track => track.Axis, StringComparer.OrdinalIgnoreCase)], durationMs);
+        return new ScriptOverview(title, [.. tracks.OrderBy(track => OrderOf(track.Axis)).ThenBy(track => track.Axis, StringComparer.OrdinalIgnoreCase)], durationMs) { Creator = creator };
     }
 
 

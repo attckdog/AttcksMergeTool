@@ -84,6 +84,9 @@ public sealed class PlayerSettings
 
     public bool ShowScript { get; set; } = true;
 
+    /// <summary>Whether the player lists what plays next beside the picture.</summary>
+    public bool ShowQueue { get; set; } = true;
+
     /// <summary>0 to 100.</summary>
     public int Volume { get; set; } = 80;
 
@@ -143,12 +146,21 @@ public sealed class PlayerSettings
     /// <summary>Videos marked to be deleted, by full path. Nothing is deleted until asked.</summary>
     public List<string> DeleteFlags { get; set; } = [];
 
+    /// <summary>Scripts linked to a video they are not named for. See <see cref="AddAlternate"/>.</summary>
+    public List<ScriptAlternate> Alternates { get; set; } = [];
+
+    /// <summary>The main script picked for a video that has several, by the video's full path. Absent for the default.</summary>
+    public Dictionary<string, string> ScriptChoices { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     public Services.PlayerFilter Filter { get; set; } = new();
 
     public List<Playlist> Playlists { get; set; } = [];
 
-    /// <summary>The playlist the list shows, by name; empty for every video in the library.</summary>
-    public string ActivePlaylist { get; set; } = string.Empty;
+    /// <summary>The user's own tags. A tag is a named set of videos, so it is kept just as a playlist is.</summary>
+    public List<Playlist> Tags { get; set; } = [];
+
+    /// <summary>What the library shows: every video, a playlist, an author and so on.</summary>
+    public Services.LibraryCategory Category { get; set; } = Services.LibraryCategory.All;
 
     /// <summary>Start a playlist again from the top once its last video ends.</summary>
     public bool RepeatPlaylist { get; set; }
@@ -156,9 +168,28 @@ public sealed class PlayerSettings
     /// <summary>Pick the next video at random from the list, rather than going down it.</summary>
     public bool Shuffle { get; set; }
 
+    /// <summary>Links a script to every video called <paramref name="video"/>. False when it was linked already.</summary>
+    public bool AddAlternate(string video, string script) {
+        if (HasAlternate(video, script)) return false;
+
+        Alternates.Add(new ScriptAlternate { Video = video, Script = script });
+        return true;
+    }
+
+    public bool HasAlternate(string video, string script) => Alternates.Any(known => IsLink(known, video, script));
+
+    public void RemoveAlternate(string video, string script) => Alternates.RemoveAll(known => IsLink(known, video, script));
+
+    private static bool IsLink(ScriptAlternate alternate, string video, string script) =>
+        string.Equals(alternate.Video, video, StringComparison.OrdinalIgnoreCase) && string.Equals(alternate.Script, script, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The playlist named <paramref name="name"/>, case ignored, or null.</summary>
     public Playlist? FindPlaylist(string? name) =>
         string.IsNullOrWhiteSpace(name) ? null : Playlists.FirstOrDefault(playlist => string.Equals(playlist.Name, name.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The tag named <paramref name="name"/>, case ignored, or null.</summary>
+    public Playlist? FindTag(string? name) =>
+        string.IsNullOrWhiteSpace(name) ? null : Tags.FirstOrDefault(tag => string.Equals(tag.Name, name.Trim(), StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The SR6 setup the player starts with, carried over from a tuned MultiFunPlayer profile:
@@ -197,8 +228,11 @@ public sealed class PlayerSettings
         copy.Axes = [.. Axes.Select(axis => axis.Clone())];
         copy.Favorites = [.. Favorites];
         copy.DeleteFlags = [.. DeleteFlags];
+        copy.Alternates = [.. Alternates.Select(alternate => new ScriptAlternate { Video = alternate.Video, Script = alternate.Script })];
+        copy.ScriptChoices = new Dictionary<string, string>(ScriptChoices, StringComparer.OrdinalIgnoreCase);
         copy.Filter = Filter.Clone();
         copy.Playlists = [.. Playlists.Select(playlist => playlist.Clone())];
+        copy.Tags = [.. Tags.Select(tag => tag.Clone())];
 
         return copy;
     }
@@ -210,10 +244,22 @@ public sealed class PlayerSettings
         SerialPort = (SerialPort ?? string.Empty).Trim();
         Favorites = CleanFolders(Favorites);
         DeleteFlags = CleanFolders(DeleteFlags);
+        Alternates = [.. (Alternates ?? [])
+            .Where(alternate => !string.IsNullOrWhiteSpace(alternate?.Video) && !string.IsNullOrWhiteSpace(alternate.Script))
+            .DistinctBy(alternate => (alternate.Video.ToUpperInvariant(), alternate.Script.ToUpperInvariant()))];
+
+        // Read back from JSON, the keys would be case-sensitive.
+        var choices = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach ((string video, string script) in ScriptChoices ?? []) {
+            if (!string.IsNullOrWhiteSpace(script)) choices[video] = script;
+        }
+        ScriptChoices = choices;
+
         Filter ??= new Services.PlayerFilter();
         Filter.Text ??= string.Empty;
         Playlists = Playlist.CleanAll(Playlists);
-        ActivePlaylist = FindPlaylist(ActivePlaylist)?.Name ?? string.Empty;
+        Tags = Playlist.CleanAll(Tags);
+        Category ??= Services.LibraryCategory.All;
 
         Volume = Math.Clamp(Volume, 0, 100);
         BaudRate = BaudRate > 0 ? BaudRate : DefaultBaudRate;

@@ -29,12 +29,9 @@ public sealed class ScriptViewerPanel : Panel
         BackColor = Theme.Window;
         AllowDrop = allowBrowsing;
 
-        var open = new Button {
+        var open = new ThemeButton {
             Text = "Open...",
             AutoSize = true,
-            ForeColor = Color.White,
-            BackColor = Theme.SecondaryAction,
-            FlatStyle = FlatStyle.Flat,
             Margin = new Padding(0, 4, 4, 4)
         };
         open.Click += async (_, _) => await BrowseAsync();
@@ -139,23 +136,4 @@ public sealed class ScriptViewerPanel : Panel
 
         base.Dispose(disposing);
     }
-}
-
-/// <summary>The script viewer in a window of its own, for opening straight from the video list.</summary>
-public sealed class ScriptViewerForm : Form
-{
-    public ScriptViewerForm() {
-        Text = "Script Viewer";
-        Size = new Size(1500, 640);
-        MinimumSize = new Size(700, 300);
-        StartPosition = FormStartPosition.CenterParent;
-        BackColor = Theme.Window;
-        ForeColor = Theme.Text;
-        Padding = new Padding(10);
-        ShowInTaskbar = false;
-
-        Controls.Add(Viewer);
-    }
-
-    public ScriptViewerPanel Viewer { get; } = new();
 }

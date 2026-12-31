@@ -5,31 +5,38 @@ using AttcksMergeTool.Services;
 
 namespace AttcksMergeTool.UI;
 
+/// <summary>The pages of <see cref="ToolsView"/>, in the order of its tabs.</summary>
+public enum ToolPage
+{
+    Merge,
+    BulkOperations,
+    SortVideos,
+    ScriptViewer
+}
+
 /// <summary>
-/// One-off jobs that work on files rather than on the merge: each tool is a page, picked from
-/// the rail on the left like the pages of <see cref="OptionsForm"/>.
+/// The jobs that work on files: merging, bulk operations, sorting and looking into scripts. Each
+/// is a page, picked from the tabs along the top.
 /// </summary>
 /// <remarks>
-/// A tool's fields are remembered in <see cref="AppSettings"/> as they are used, so the caller
-/// should save the settings once the window closes.
+/// A tool's fields are remembered in <see cref="AppSettings"/> by <see cref="CommitSettings"/>,
+/// so the caller should call that before saving the settings.
 /// </remarks>
-public sealed class ToolsForm : Form
+public sealed class ToolsView : UserControl
 {
     private const int CaptionWidth = 170;
 
-    private readonly AppSettings _settings;
+    private readonly Func<AppSettings> _getSettings;
+    private readonly Action _saveSettings;
 
-    private readonly ListBox _tools = new() {
-        Dock = DockStyle.Fill,
-        BorderStyle = BorderStyle.None,
-        IntegralHeight = false,
-        ForeColor = Color.White
-    };
+    /// <summary>Asked for each time, because the options dialog replaces them wholesale.</summary>
+    private AppSettings _settings => _getSettings();
 
-    private readonly Panel _pageHost = new() { Dock = DockStyle.Fill, Padding = new Padding(15, 5, 5, 5) };
+    private readonly TabStrip _tabs = new() { Dock = DockStyle.Top };
+
+    private readonly Panel _pageHost = new() { Dock = DockStyle.Fill };
     private readonly List<Panel> _pages = [];
-
-    private readonly Button _btnClose = NewButton("Close", Theme.SecondaryAction);
+    private readonly ScriptViewerPanel _scriptViewer = new();
 
     private readonly ToolTip _toolTip = new() {
         AutoPopDelay = 15000,
@@ -90,86 +97,90 @@ public sealed class ToolsForm : Form
 
     private readonly ScriptNameFixPanel _nameFix;
 
-    public ToolsForm(AppSettings settings) {
-        _settings = settings;
-        _nameFix = new ScriptNameFixPanel(settings);
+    /// <param name="settings">The live settings.</param>
+    /// <param name="saveSettings">Writes the settings to disk.</param>
+    public ToolsView(Func<AppSettings> settings, Action saveSettings) {
+        _getSettings = settings;
+        _saveSettings = saveSettings;
+        _nameFix = new ScriptNameFixPanel(settings, ShowScript);
+        Merge = new MergeView(settings, saveSettings, ShowScript, () => FilesBusy);
 
         BuildUi();
-        LoadVideoSort(settings.VideoSort);
+        LoadVideoSort(_settings.VideoSort);
+
+        // A tool can move the very files a merge is reading.
+        Merge.BusyChanged += () => {
+            _nameFix.Enabled = !Merge.Busy;
+            _pages[(int)ToolPage.SortVideos].Enabled = !Merge.Busy;
+        };
     }
 
-    /// <summary>Whether any tool moved files, which the caller may want to rescan for.</summary>
-    public bool MovedFiles { get; private set; }
+    public MergeView Merge { get; }
 
-    protected override void OnFormClosing(FormClosingEventArgs e) {
-        // Closing mid-move would leave the work running behind a window that is gone.
-        if (_busy || _nameFix.Busy) {
-            e.Cancel = true;
-            return;
-        }
+    /// <summary>Whether a tool other than the merge is reading or changing files just now.</summary>
+    public bool FilesBusy => _busy || _nameFix.Busy;
 
+    private bool _movedFiles;
+
+    /// <summary>Whether any tool moved or renamed files since this was last asked.</summary>
+    public bool TakeMovedFiles() {
+        bool moved = _movedFiles || _nameFix.ChangedFiles;
+        _movedFiles = false;
+        _nameFix.ChangedFiles = false;
+
+        return moved;
+    }
+
+    public void Show(ToolPage page) => _tabs.SelectedIndex = (int)page;
+
+    /// <summary>Shows a scene's axes in the script viewer.</summary>
+    public void ShowScript(SceneScripts scene) {
+        Show(ToolPage.ScriptViewer);
+        _ = _scriptViewer.ShowAsync(scene);
+    }
+
+    /// <summary>Copies what the pages hold into the settings.</summary>
+    public void CommitSettings() {
         SaveVideoSort();
         _nameFix.SaveSettings();
-        MovedFiles |= _nameFix.ChangedFiles;
-        base.OnFormClosing(e);
+        Merge.CommitSettings();
     }
 
     // --- Layout ---
 
     private void BuildUi() {
-        Text = "Tools";
-        Size = new Size(1200, 780);
-        MinimumSize = new Size(820, 520);
-        StartPosition = FormStartPosition.CenterParent;
-        MinimizeBox = false;
-        ShowInTaskbar = false;
+        Dock = DockStyle.Fill;
         BackColor = Theme.Window;
         ForeColor = Theme.Text;
 
-        _tools.BackColor = Theme.Well;
-        _tools.SelectedIndexChanged += (_, _) => {
-            for (int i = 0; i < _pages.Count; i++) _pages[i].Visible = i == _tools.SelectedIndex;
+        _tabs.SelectedIndexChanged += (_, _) => {
+            for (int i = 0; i < _pages.Count; i++) _pages[i].Visible = i == _tabs.SelectedIndex;
         };
 
-        _btnClose.DialogResult = DialogResult.Cancel;
-        CancelButton = _btnClose;
-
+        // In the order of ToolPage.
+        AddPage("Merge Videos", PageOf(Merge));
+        AddPage("Bulk Operations", PageOf(_nameFix, PagePadding));
         AddPage("Sort Videos by Script", BuildVideoSortPage());
-        AddPage("Fix Script Names", BuildNameFixPage());
-        AddPage("Script Viewer", BuildScriptViewerPage());
+        AddPage("Script Viewer", PageOf(_scriptViewer, PagePadding));
 
         ConfigureToolTips();
 
-        var rail = new Panel { Dock = DockStyle.Left, Width = 190, BackColor = Theme.SidePanel, Padding = new Padding(10) };
-        rail.Controls.Add(_tools);
-
-        var bar = new FlowLayoutPanel {
-            Dock = DockStyle.Bottom,
-            Height = 55,
-            Padding = new Padding(10),
-            FlowDirection = FlowDirection.RightToLeft,
-            BackColor = Theme.Toolbar
-        };
-        bar.Controls.Add(_btnClose);
-
-        // Fill first, then the edges from innermost outward.
+        // Fill first, then the edge.
         Controls.Add(_pageHost);
-        Controls.Add(bar);
-        Controls.Add(rail);
+        Controls.Add(_tabs);
 
-        _tools.SelectedIndex = 0;
-        ActiveControl = _tools;
+        _tabs.SelectedIndex = 0;
     }
 
     private void AddPage(string name, Panel page) {
         page.Visible = false;
         _pages.Add(page);
         _pageHost.Controls.Add(page);
-        _tools.Items.Add(name);
+        _tabs.Add(name);
     }
 
     private Panel BuildVideoSortPage() {
-        var page = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+        var page = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = PagePadding };
         TableLayoutPanel grid = NewGrid();
 
         _btnAddScriptFolder.Click += (_, _) => AddScriptFolder();
@@ -225,16 +236,11 @@ public sealed class ToolsForm : Form
         return page;
     }
 
-    private Panel BuildNameFixPage() {
-        var page = new Panel { Dock = DockStyle.Fill };
-        page.Controls.Add(_nameFix);
+    private static readonly Padding PagePadding = new(15, 10, 10, 10);
 
-        return page;
-    }
-
-    private static Panel BuildScriptViewerPage() {
-        var page = new Panel { Dock = DockStyle.Fill };
-        page.Controls.Add(new ScriptViewerPanel());
+    private static Panel PageOf(Control content, Padding padding = default) {
+        var page = new Panel { Dock = DockStyle.Fill, Padding = padding };
+        page.Controls.Add(content);
 
         return page;
     }
@@ -320,22 +326,17 @@ public sealed class ToolsForm : Form
         Margin = new Padding(0, 4, 6, 8)
     };
 
-    private static Button NewButton(string caption, Color background) => new() {
+    private static Button NewButton(string caption, Color background) => new ThemeButton {
         Text = caption,
         AutoSize = true,
-        ForeColor = Color.White,
         BackColor = background,
-        FlatStyle = FlatStyle.Flat,
         Margin = new Padding(6, 0, 0, 0),
-        Padding = new Padding(10, 4, 10, 4)
+        Padding = new Padding(6, 0, 6, 0)
     };
 
-    private static Button NewSmallButton(string caption) => new() {
+    private static Button NewSmallButton(string caption) => new ThemeButton {
         Text = caption,
         AutoSize = true,
-        ForeColor = Color.White,
-        BackColor = Theme.SecondaryAction,
-        FlatStyle = FlatStyle.Flat,
         Margin = new Padding(0, 4, 4, 4)
     };
 
@@ -430,6 +431,7 @@ public sealed class ToolsForm : Form
     /// </summary>
     private async Task SortVideosAsync(bool apply) {
         SaveVideoSort();
+        _saveSettings();
         VideoSortSettings sort = _settings.VideoSort.Clone();
 
         string root;
@@ -485,7 +487,7 @@ public sealed class ToolsForm : Form
             }
 
             VideoSortResult result = await Task.Run(() => VideoScriptSorter.Apply(plan, progress));
-            MovedFiles |= result.VideosMoved > 0;
+            _movedFiles |= result.VideosMoved > 0;
 
             if (result.Failures.Count > 0) {
                 _txtSummary.Text = "Could not move:\r\n"
@@ -543,7 +545,6 @@ public sealed class ToolsForm : Form
         _busy = busy;
         _btnPreview.Enabled = !busy;
         _btnSort.Enabled = !busy;
-        _btnClose.Enabled = !busy;
         UseWaitCursor = busy;
     }
 

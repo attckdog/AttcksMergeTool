@@ -9,6 +9,9 @@ the last.
 
 ## Features
 
+- **Library**: all your videos in one list with pictures, searchable by name, author or tag, with
+  playlists, favorites and your own tags. See [Library](#library).
+- **Player**: plays videos with their funscripts and drives a TCode device in time with them.
 - **Video and script merged together**: every scene is re-encoded to a common format and
   joined into one video. The merged script is placed against the real encoded lengths, so
   it stays in sync no matter how many scenes there are.
@@ -45,7 +48,7 @@ the last.
 
   If the app says it can't find ffmpeg afterwards, restart your PC so the new `PATH`
   takes effect, or point the app straight at `ffmpeg.exe` and `ffprobe.exe` in
-  **Options**.
+  **Settings > Merging and App...**.
 - An NVIDIA GPU is optional but strongly recommended. It makes encoding much faster.
 
 ## Installation
@@ -58,10 +61,20 @@ the last.
 
 The app is self-contained, so you don't need to install .NET.
 
-## How to use
+## Finding your way around
+
+Everything is in one window. The list on the left switches between **Library**, **Player** and
+**Tools** (or press **Ctrl + 1**, **2** and **3**), and **Settings** is below it. A video plays on,
+and a merge runs on, while you look at something else. When you leave the player with a video
+loaded, a bar along the bottom keeps its controls at hand.
+
+## Merging videos
+
+This is **Tools > Merge Videos**.
 
 1. **Add your files.** Put the videos and their funscripts into the `Input` folder next to
    the app. Use **Open Input Folder** to jump there; it's created if it doesn't exist yet.
+   To use another folder, click **Input Folder...** above the video list.
    A video and its script must share a file name:
 
    ```
@@ -73,7 +86,7 @@ The app is self-contained, so you don't need to install .NET.
      SceneTwo.funscript
    ```
 
-2. **Refresh.** Click **Refresh Files**. Every detected video is listed with its length
+2. **Refresh.** Click **Refresh Files** above the video list. Every detected video is listed with its length
    and how many axes its scripts have.
 3. **Arrange.** Set the merge order with **Move Up** / **Move Down**, **Alphabetical** or
    **Random**.
@@ -87,9 +100,11 @@ The app is self-contained, so you don't need to install .NET.
 6. **Name the output.** Enter an **Output Name**.
 7. **Merge.** Click **Start Merge**. The log shows each step: the scripts are merged
    first, then each video is encoded, then everything is joined. Encoding is the slow
-   part; longer videos take longer.
+   part; longer videos take longer. To get just the script, click **Merge Funscript Only**:
+   it uses the same order and trims but encodes no video.
 8. **Collect the results.** When it finishes, **Open Export Folder** takes you to
-   `{Output Name}.mp4` and `{Output Name}.funscript`.
+   `{Output Name}.mp4` and `{Output Name}.funscript`. **View Funscript**, which appears in
+   the toolbar, shows the merged script's axes.
 
 You can **Cancel** a run at any time; temporary files are cleaned up either way.
 
@@ -133,7 +148,7 @@ The pack is organized by performer, and every performer names their folders diff
 pick clips by type instead, for example "high-intensity female moans" across every performer,
 sort it:
 
-1. Open **Options... > Audio Sorting**. The pack and destination are filled in for you:
+1. Open **Settings > Merging and App... > Audio Sorting**. The pack and destination are filled in for you:
    `Audio\OpenNSFW VA` and `Audio\Sorted`.
 2. Click **Preview** to see how many clips go in each folder. Nothing is written.
 3. Click **Sort Pack** and confirm.
@@ -203,7 +218,7 @@ it is.
 Clip lengths are measured the first time a clip is picked and saved in `audio-index.json`
 next to the app, so later runs don't measure them again. The library is scanned on launch.
 After adding packs, use **Rescan** in the folder picker. The library folder can be changed
-under **Options... > Paths & Tools**.
+under **Settings > Merging and App... > Paths & Tools**.
 
 Per-video audio choices, like trims, last until the app is closed.
 
@@ -229,7 +244,8 @@ Any other axis name is passed through unchanged.
 
 ## Tools
 
-Open **Tools...** in the toolbar for helpers that organise files rather than merge them.
+**Tools** has a tab for each job: **Merge Videos** (see [Merging videos](#merging-videos)),
+**Bulk Operations**, **Sort Videos by Script** and **Script Viewer**.
 
 ### Sort Videos by Script
 
@@ -257,7 +273,32 @@ be undone. Tick **Include subfolders** to check the already-sorted folders again
 whose multi-axis script has turned up since then moves across. The tool remembers its
 folders between launches.
 
-### Fix Script Names
+### Bulk Operations
+
+Works on many scripts at once, from one set of folders:
+
+- **Find Matches** renames scripts to match their videos.
+- **Find Alternates** adds other scripts to a video that already has one.
+- **Find Axis Files** merges separate axis files into the main script.
+
+Each one lists what it found first. Nothing is changed until you tick rows and click the button
+at the end of the row, which is named for the job.
+
+#### History and undo
+
+**History...** lists every run: when it was, what it did and to how many scripts. Select a run to
+see each script, and a script to see its files. **Undo Selected...** and **Undo Whole Run...** put
+them back as they were.
+
+- A script that has been changed, moved or renamed since is left alone, and the list says why. If
+  you merged a script and renamed it afterwards, undo the rename first.
+- Alternates added from the library or the player aren't listed. Remove those there.
+- It's kept in `%LOCALAPPDATA%\AttcksMergeTool\History`, not beside the app, so updating or
+  rebuilding the app doesn't touch it. The folder also holds the only copies of the files from
+  before a merge, and is never cleared for you. Merges from before this was added are moved there
+  the first time you open History. Older renames are in `script-renames.csv` beside the app.
+
+#### Fixing script names
 
 A script is matched to a video only when the names are exactly the same. This tool finds
 videos with no script whose name is close to a script that belongs to no video, and renames
@@ -276,16 +317,48 @@ the script to match. It catches cases like these:
 3. Matches that differ only by punctuation or tags are checked for you. Looser ones are
    listed unchecked for you to decide. When two scripts fit equally well, both are shown and
    neither is checked. Point at a row to see the full paths and the new names.
-4. Click **Rename Checked**.
+4. To check a match by eye, select it and click **Compare...**, or double-click it. The video
+   plays with the script under it, as in the player, and the length of each is shown with how
+   far apart they are. Every file's name is listed, axis files included, along with everything
+   that is the same or different between the names. Click the script to jump to that moment.
+   **Next Match** goes through the list, and the check box chooses the match on show.
+5. Click **Rename Checked**.
 
 The script's per-axis files, such as `Scene.roll.funscript`, are renamed with it, so a
-multi-axis script stays complete. If a new name turns out to be taken, that script and its
+multi-axis script stays complete. A row marked *left behind* has files that may belong to the
+script but keep their old names: axis files in another folder, or files with an ending that
+isn't a known axis. **Warnings** lists axis files with no main script. If a new name turns out to be taken, that script and its
 axis files are all left as they were. Videos are never renamed.
 
 Sometimes the script already belongs to another video that differs only by tags, such as a
 second encode in another folder. Then the script is **copied** instead, so both videos have
-it. Every rename and copy is written to `script-renames.csv` beside the app, so it can be
-undone by hand.
+it.
+
+#### Finding alternate scripts
+
+**Find Alternates** lists scripts whose name is close to a video that already has one. These may
+be another author's version. If you duplicated a video to use a second script, that script is
+listed too. Check a match with **Compare...**, tick the ones you want and click **Add Checked**.
+You can then pick between them in the player; see [Alternate scripts](#alternate-scripts). No file is
+renamed, moved or copied, and a script of the same size as one the video has is taken for a copy
+and left out.
+
+#### Merging axis files into the main script
+
+**Find Axis Files** lists the scripts in the same folders that have separate axis files. Click
+**Merge Checked** to put those axes inside the main script, so there is one file per scene.
+
+- It merges surge, sway, twist, roll and pitch, and files named for a channel such as `.L1` or
+  `.V0`. Others, such as `.valve` or `.suck`, stay separate files.
+- An axis file in another folder is found too, as long as only one main script has its name.
+- Rows with a warning say what to look at when you point at them. Files whose name differs from
+  the main script's, or whose length doesn't fit it, are left unchecked for you to decide.
+  **View Script...** shows the main script with the axes it would get.
+- An axis that is already inside the main script is never replaced.
+- The separate axis files are removed. They are kept, with the main script as it was, so the
+  merge can be undone from **History...**.
+- A player that reads only separate axis files won't find the merged axes, so keep the files
+  apart if you use one.
 
 ### Script Viewer
 
@@ -297,23 +370,66 @@ are slow, yellow to red are fast. Hover a row to read the time and position unde
 Click **Open...** or drop a file onto the viewer. Any file of the scene will do - the video,
 its main funscript or one of its per-axis files - and the rest are found beside it.
 
-In the main window, selecting a video in the list shows its script above the log. Drag
+In **Merge Videos**, selecting a video in the list shows its script above the log. Drag
 the bar between them to resize it; the height is remembered. Right-click a video and choose
-**View Script** to open the viewer in a window of its own instead.
+**View Script** to open it in the script viewer instead.
+
+## Library
+
+The app opens on the library: every video in your folders, with a picture, who it is by, when it
+was added, its length, how many axes its script has, how many scripts there are, and its tags.
+
+To begin, click **Folders...** and add your **video folders** and **funscript folders**. There can
+be any number of each, anywhere, and subfolders are searched unless you turn that off.
+
+Double-click a video, or press Enter, to play it. **Play** and **Shuffle** play everything on show.
+
+### What to show
+
+Down the left of the library:
+
+- **All Videos**, **Favorites**, and **Recently Added** (the last 30 days, newest first).
+- **Playlists** and **Tags**. Click **+** to make one. Right-click one to rename or delete it.
+- **Authors** of two or more videos. An author is the name in brackets that a file starts with,
+  such as `[Studio] Scene.mp4` or `(Name) Scene.mp4`, or the creator its script records. To see
+  the rest of one video's, right-click it and choose **More by**.
+
+### Searching and filtering
+
+These narrow down whatever is on show, and work together:
+
+- **Search** (**Ctrl + F**): every word must appear in the name, an author or a tag.
+- **Script**: with one, multi-axis, single-axis, several scripts, or none.
+- **Length** and **date added**. A video counts as added when its file arrived in its folder.
+
+The last dropdown sets the order. **Clear** resets the filters. They are remembered between sessions.
+
+### Tags
+
+Tags are your own labels. Select videos (Ctrl-click, Shift-click, or **Ctrl + A** for all), click
+**Tags ▾**, and pick a tag or **New Tag...**. Picking a tag that all of them have takes it off.
+Tags are saved with the app's settings; your files are not changed. A tag goes with the file's
+full path, so a video you move or rename loses its tags, playlists and favorite.
+
+### Pictures
+
+Pictures are made with ffmpeg, a fifth of the way into each video. The rows you are looking at come
+first and the rest follow in the background, except while a video plays. A large library takes a
+while the first time. They are kept in `%LOCALAPPDATA%\AttcksMergeTool\Thumbnails`; you can delete
+that folder, and they are made again.
 
 ## Player
 
-Click **Player...** in the toolbar to watch videos with their funscripts, and to drive a
-TCode device such as the SR6 in time with them.
+The player shows a video with its funscript, and drives a TCode device such as the SR6 in time
+with it.
 
-1. Open **Settings...** in the player and add your **video folders** and **funscript
-   folders**. There can be any number of each, anywhere. A script belongs to a video by name,
-   just as for a merge, and scripts beside the videos are always found. Subfolders are
-   searched unless you turn that off.
-2. Double-click a video, or select it and press Enter. Its axes show under the picture with
-   a playhead; click the rows to jump there. Untick **Show script** to hide them. When a
-   video ends, the next one in the list starts.
-3. To use a device, choose its **COM port** in Settings, then click **Connect Device**.
+1. Start a video in the [library](#library). A script belongs to a video by name, just as for a
+   merge, and scripts beside the videos are always found.
+2. Its axes show under the picture with a playhead; click the rows to jump there. Untick
+   **Show script** to hide them.
+3. **Up next** lists what the library was showing when you started the video. When one ends, the
+   next starts. Looking around the library doesn't change it until you play something else.
+4. To use a device, choose its **COM port** in **Settings...**, then click **Connect Device**.
    Positions are sent as TCode over USB serial while the video plays. Pausing holds the
    device where it is; Stop, Home and Disconnect move every axis to the middle of its range.
 
@@ -330,79 +446,144 @@ one scene in sibling folders, each with its own script:
    Favorites folder, still finds its script.
 
 A video counts as multi-axis only if it has a movement axis besides the stroke. For names
-that are close but not the same, use **Tools > Fix Script Names**.
+that are close but not the same, use **Tools > Bulk Operations**.
+
+### Alternate scripts
+
+A video can have several scripts, for example by different authors, so there is no need to
+copy the video for each one. The player counts these as scripts of `Scene.mp4`:
+
+- **Named for it**: `Scene.funscript`, and any `Scene.{something}.funscript` where the
+  something isn't an axis, such as `Scene.easy.funscript` or `Scene.Bob.funscript`. Axis files
+  go with their own version: `Scene.Bob.roll.funscript` is the roll of `Scene.Bob.funscript`.
+- **The same name in another folder**, unless it is only a copy (the same size).
+- **Added by you**, whatever the name and wherever the file is. Click **Script ▾ > Add Alternate
+  Script...** in the player, or right-click the video in the library and use **Script**. The files stay where they are.
+  **Remove Alternate** undoes it. To find candidates, use **Find Alternates** in
+  **Tools > Bulk Operations**.
+
+While a video plays, **Script 1/3 ▾** picks between them, and **V** goes to the
+next one. The author is shown when the script names one. The video keeps playing, and the device
+is eased across to the new script. The player remembers the pick for each video, and merging a
+playlist uses it. Choose **Several scripts** in the library to list these videos.
+
+An added script is remembered by its full path, for every video of that name. If you move or
+rename the script, add it again. Merging the `Input` folder doesn't use picks or added
+scripts. There, `Scene.Bob.funscript` still counts as an axis called `Bob`, so keep other
+versions out of that folder.
 
 ### Large libraries
 
-The player saves what it found in `player-library.json`, so the list appears as soon as the
-player opens instead of after a full scan. Then it checks in the background for changes. It
+The app saves what it found in `player-library.json`, so the library appears as soon as the
+app opens instead of after a full scan. Then it checks in the background for changes. It
 reads only each folder's date and lists again only the folders where files were added,
-removed or renamed. When nothing changed, the toolbar says *Library is up to date*. You can
-turn the check off in Settings.
+removed or renamed. You can turn the check off in
+**Settings > Library and Device...**.
 
 **Rescan** lists every folder again. Use it if a change was missed, for example when a
 script was saved over in place, or on a FAT32 or exFAT drive, which may not update folder
 dates.
 
-### Finding videos
+### Motion learned from your scripts
 
-The list shows each video's **Length** and how many **Axes** its script has. Both are read
-in the background after a scan and remembered in `player-cache.json`, so later scans are
-quick. Click a column header to sort by it, and click it again to reverse. Right-click a
-video to sort by date modified or show it in its folder.
+Most scripts only move the stroke. **Motion** makes up movement for the other axes, and
+**Learned** motion takes it from your own multi-axis scripts:
 
-Above the list you can narrow it down by:
+1. Open **Settings > Library and Device...**, find the axis under **Motion** and click **Change...**.
+2. Set **Motion** to **Learned - moves from your own scripts**.
+3. Click **Learn from My Scripts**. This reads every funscript in the player's folders and
+   changes none of them. With thousands of scripts it takes around half a minute. You only do
+   it once, for all axes; do it again when you have added scripts worth learning from.
+4. Click **OK**, and set the other axes you want the same way.
 
-- **Name**: every word you type must appear in the name.
-- **Script**: any script, multi-axis, single-axis or no script.
-- **Flags**: favorites, flagged for delete, not flagged for delete, or unflagged.
-- **Length**: the shortest and longest length in minutes. Set 0 for no limit.
+Learning keeps short passages, eight strokes long, where an axis clearly moves in time with
+the stroke. When an axis has no script, passages from scenes of similar speed and stroke
+length are played in time with the current script's strokes. Axes are given moves from the
+same passage where possible, so they work together. Movement is made smaller on strokes faster than
+the passage was written for.
 
-**Clear** resets them all. The player remembers the filter and sort between sessions.
+With no stroke script to follow, it runs at the pace set by **Stroke if no script**. For
+stronger or gentler movement, change the axis's **Scale**. The patterns are saved in
+`motion-patterns.json` next to the app; delete the file to forget them.
+
+#### Exporting it as funscripts
+
+To merge, edit or share learned motion, or use it in another player, write it to files: select
+one or more videos in the library, right-click and choose **Export Learned Motion...**.
+
+- Files such as `Scene.twist.funscript` are made beside the video's main script, for the axes
+  set to **Learned** in Settings, or for every learned axis if none is.
+- Axes that already have a script are left alone, and no file is ever replaced. To export an
+  axis again, delete its file first.
+- **Scale**, **Invert**, limits and the rest of an axis's device settings are not written into
+  the file. They apply when it is played, as with any script.
+- The files are tagged `generated-motion`, and **Learn from My Scripts** ignores them. A merge
+  carries the tag over, so the extra axes of a merged script made with them are ignored too.
+
+Lengths, axes and authors are read in the background after a scan and remembered in
+`player-cache.json`, so later scans are quick.
 
 ### Shuffle
 
-Tick **Shuffle** beside the playback buttons, or press **R**, to play the list in a random
-order. It picks only from the videos the list shows, so a search, filter or playlist narrows
-it. Every video plays once before any repeats. **Previous** goes back through what played, and
-**Next** goes forward again. The library keeps shuffling without end; a playlist stops once all
-of it has played, unless **Repeat Playlist** is on. The player remembers the setting.
+Click **Shuffle** in the library, or tick **Shuffle** in the player (**R**), to play in a random
+order. It picks only from the videos up next. Every video plays once before any repeats.
+**Previous** goes back through what played, and **Next** goes forward again. Shuffling goes on
+without end, except that a playlist stops once all of it has played, unless playlists repeat.
 
 This leaves the list's order alone. To mix a playlist for good, use **Playlist ▾ > Shuffle Order**.
 
 ### Playlists
 
-The dropdown above the search box picks what the list shows: **All videos**, or one of your
-playlists. A playlist plays in its own order, so **Next**, **Previous** and the move to the
-next video when one ends all follow it.
+A playlist plays in its own order, so **Next**, **Previous** and the move to the next video when
+one ends all follow it.
 
-- **Make one** from **Playlist ▾ > New Playlist...**, or **New Playlist from Shown Videos...**
-  to start it with everything the list shows now, such as the results of a search.
-- **Add videos** by selecting them (Ctrl-click or Shift-click to pick several), then
-  right-clicking and choosing **Add to Playlist**. A video is in a playlist only once.
+- **Make one** with the **+** beside **Playlists**, or select videos and use **Add to Playlist ▾ >
+  New Playlist...**.
+- **Add videos** by selecting them and using **Add to Playlist ▾**. A video is in a playlist only
+  once.
 - **Put them in order** with **Alt + Up / Down**, or **Move Up** / **Move Down** in the
   right-click menu. **Playlist ▾ > Shuffle Order** mixes the whole playlist.
 - **Remove from Playlist** in the right-click menu takes videos out; the files aren't touched.
-- **Repeat Playlist** in the **Playlist ▾** menu starts again from the top after the last video.
+- **Repeat Playlists** in the **Playlist ▾** menu starts again from the top after the last video.
 
-The search and filters still work on a playlist, and the status line says how many videos
-they hide. Clicking a column header doesn't sort a playlist. A video that isn't in the library
+#### Merging a playlist
+
+**Playlist ▾ > Merge This Playlist** opens the playlist in **Tools > Merge Videos**, in its order, with
+the output named after it. Arrange, trim and add audio as usual, then click **Start Merge**.
+
+- The videos and scripts are used where they are. Nothing is copied into the `Input` folder.
+- All of the playlist is included, whatever the search and filters hide. Videos with no
+  funscript are left out of the merge unless you turn off **Skip videos with no funscript** in
+  **Settings > Merging and App...**.
+- Two videos of the same name in different folders each keep their own script and trim.
+- **Refresh Files** picks up axis files added since. **Back to Input Folder** closes the playlist
+  and brings back the list you had before.
+
+Like other per-video settings, an open playlist is not remembered when the app closes. The
+playlist itself is; later changes to it show up when you merge it again.
+
+#### Searching within a playlist
+
+The search and filters still work on a playlist, and the line beside its name says how many
+videos they hide. The order dropdown doesn't apply to a playlist. A video that isn't in the library
 just now, for example on an unplugged drive, stays in its playlists and comes back when the
 drive does. Videos sent to the Recycle Bin with **Delete Flagged...** are taken out of every
-playlist. Playlists are saved with the player's settings.
+playlist. Playlists are saved with the app's settings.
 
 ### Favorites and deleting
 
-Press **L** to mark the playing video as a favorite (★). Press **Delete** to flag it for
-delete (✕). When nothing is playing, these act on the selected video, and pressing the key
-again removes the flag. **Delete Flagged...** lists the flagged videos, then sends them to the
+Press **L** to mark a video as a favorite (★), or click its star in the library. Press **Delete**
+to flag it for delete (✕). In the library these act on the selected videos, and in the player on
+the one playing. Pressing the key again removes the mark. **Delete Flagged...**, which appears in
+the library once something is flagged, lists the flagged videos, then sends them to the
 Recycle Bin together with any funscripts in the same folder. Scripts in your separate
-funscript folders are not touched.
+funscript folders are not touched, nor are scripts added to another video as an alternate.
 
 ### Keys
 
 Press **F1**, or click **Keys**, to see this list in the player. Each key's effect is shown
-briefly over the picture.
+briefly over the picture. In the library, play / pause (Space), stop, next (N), previous (P), shuffle,
+mute and the device keys still reach the player.
 
 | Key | Action |
 |---|---|
@@ -421,13 +602,15 @@ briefly over the picture.
 | F, F11 | Fullscreen |
 | Escape | Leave fullscreen, or give the keys back from the list or search box |
 | C | Show / hide the script |
+| V | Next script, for a video with several |
 | , / . | Script offset -25 / +25 ms |
 | Ctrl + D | Connect / disconnect the device |
 | H | Home the device |
 | L | Favorite |
 | Delete | Flag for delete |
-| Ctrl + F | Search names |
-| Alt + Up / Down | Move the selected video up / down the playlist |
+| Ctrl + F | Search the library |
+| Alt + Up / Down | Move the selected video up / down its playlist, in the library |
+| Ctrl + 1 / 2 / 3 | Library / player / tools |
 
 When the list has focus, the arrow keys, Page Up, Page Down, Home, End and Enter move
 through it as usual. When the search box has focus, the keys type into it.
@@ -440,7 +623,7 @@ Device settings:
 | Raise DTR/RTS | Leave off. On many ESP32 boards, the SR6's included, it restarts the board |
 | Updates per second | How often positions are sent (default 60) |
 | Script offset | Positive sends positions earlier, to make up for a device that lags the picture |
-| Axes | Untick an axis to leave it alone; Min and Max limit how much of its travel a script uses |
+| Axes | Untick an axis to leave it alone; the slider's two bars limit how much of its travel a script uses, and **Preview**, shown while the device is connected, moves the axis by hand between them |
 
 After a start, a seek or a resume, the device is given 0.6 seconds to reach the script
 rather than being asked to jump there at once.
@@ -450,11 +633,11 @@ does. VLC's files sit in the `libvlc` folder next to the app, so keep that folde
 
 ## Options
 
-Open **Options...** to change:
+Open **Settings > Merging and App...** to change:
 
 | Tab | Settings |
 |---|---|
-| Paths & Tools | Input, temp, output and audio library folders; whether to scan subfolders of the input folder; locations of `ffmpeg` and `ffprobe` if they aren't on your `PATH` |
+| Paths & Tools | Temp, output and audio library folders; whether to scan subfolders of the input folder; locations of `ffmpeg` and `ffprobe` if they aren't on your `PATH` |
 | Encoding | NVENC on/off, AV1 or H.264, quality and presets, target resolution (default 1920x1080), frame rate (default 60), number of parallel encodes, audio bitrate/channels/sample rate |
 | Merge | Default output name, transition gaps on/off, maximum axis speed, whether to skip videos without a funscript, credits slides on/off, which file extensions count as video |
 | Application | Remember window size, scan on launch, warn before overwriting an existing output, log font size |

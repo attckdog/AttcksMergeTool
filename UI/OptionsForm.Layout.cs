@@ -25,12 +25,7 @@ public sealed partial class OptionsForm
     /// <summary>The LogicalName the project file gives the embedded LICENSE.</summary>
     private const string LicenseResourceName = "AttcksMergeTool.LICENSE";
 
-    private readonly ListBox _categories = new() {
-        Dock = DockStyle.Fill,
-        BorderStyle = BorderStyle.None,
-        IntegralHeight = false,
-        ForeColor = Color.White
-    };
+    private readonly NavList _categories = new();
 
     /// <summary>Holds every page; exactly one is visible at a time.</summary>
     private readonly Panel _pageHost = new() { Dock = DockStyle.Fill, Padding = new Padding(15, 5, 5, 5) };
@@ -39,7 +34,6 @@ public sealed partial class OptionsForm
 
     // --- Paths and tools ---
 
-    private readonly TextBox _txtInputFolder = NewTextBox();
     private readonly TextBox _txtTempFolder = NewTextBox();
     private readonly TextBox _txtOutputFolder = NewTextBox();
     private readonly TextBox _txtConcatListFile = NewTextBox();
@@ -126,9 +120,9 @@ public sealed partial class OptionsForm
 
     // --- Buttons ---
 
-    private readonly Button _btnOk = NewButton("OK", Theme.ConfirmAction);
+    private readonly Button _btnOk = NewButton("OK", Theme.PrimaryAction);
     private readonly Button _btnCancel = NewButton("Cancel", Theme.SecondaryAction);
-    private readonly Button _btnDefaults = NewButton("Restore Defaults", Theme.DestructiveAction);
+    private readonly Button _btnDefaults = NewButton("Restore Defaults", Theme.SecondaryAction);
 
     private readonly ToolTip _toolTip = new() {
         AutoPopDelay = 15000,
@@ -149,8 +143,6 @@ public sealed partial class OptionsForm
         ShowInTaskbar = false;
         BackColor = Theme.Window;
         ForeColor = Theme.Text;
-
-        _categories.BackColor = Theme.Well;
         _categories.SelectedIndexChanged += Categories_SelectedIndexChanged;
 
         _btnOk.Click += BtnOk_Click;
@@ -180,7 +172,7 @@ public sealed partial class OptionsForm
     private Panel BuildCategoryRail() {
         var rail = new Panel {
             Dock = DockStyle.Left,
-            Width = 170,
+            Width = _categories.FittedWidth + 20,
             BackColor = Theme.SidePanel,
             Padding = new Padding(10)
         };
@@ -190,14 +182,8 @@ public sealed partial class OptionsForm
         return rail;
     }
 
-    private FlowLayoutPanel BuildButtonBar() {
-        var bar = new FlowLayoutPanel {
-            Dock = DockStyle.Bottom,
-            Height = 55,
-            Padding = new Padding(10),
-            FlowDirection = FlowDirection.RightToLeft,
-            BackColor = Theme.Toolbar
-        };
+    private BarPanel BuildButtonBar() {
+        var bar = new BarPanel(DockStyle.Bottom);
 
         // Right-to-left flow, so the first added button is the rightmost one.
         bar.Controls.Add(_btnOk);
@@ -221,7 +207,6 @@ public sealed partial class OptionsForm
         Panel page = NewPage();
         TableLayoutPanel grid = NewGrid();
 
-        AddRow(grid, "Input folder:", _txtInputFolder, BrowseFolderButton(_txtInputFolder));
         AddCheckRow(grid, _chkIncludeSubfolders);
         AddHint(grid,
             "Scans every folder beneath the input folder as well. Scenes are still matched by "
@@ -382,6 +367,7 @@ public sealed partial class OptionsForm
 
         AddStackRow(stack, new Label {
             Text = "Attck's Funscript & Video Merger",
+            UseMnemonic = false,
             AutoSize = true,
             Font = new Font(Font.FontFamily, 13F, FontStyle.Bold),
             Margin = new Padding(0, 4, 0, 0)
@@ -542,7 +528,7 @@ public sealed partial class OptionsForm
             Text = caption,
             AutoSize = true,
             Anchor = AnchorStyles.Left,
-            Margin = new Padding(0, 8, 6, 0)
+            Margin = new Padding(0, 0, 6, 0)
         }, 0, row);
 
         grid.Controls.Add(input, 1, row);
@@ -657,27 +643,21 @@ public sealed partial class OptionsForm
         Margin = new Padding(0, 6, 6, 6)
     };
 
-    private static Button NewButton(string caption, Color background) => new() {
+    private static Button NewButton(string caption, Color background) => new ThemeButton {
         Text = caption,
         AutoSize = true,
-        ForeColor = Color.White,
         BackColor = background,
-        FlatStyle = FlatStyle.Flat,
         Margin = new Padding(6, 0, 0, 0),
-        Padding = new Padding(10, 4, 10, 4)
+        Padding = new Padding(6, 0, 6, 0)
     };
 
-    private static Button NewSmallButton(string caption) => new() {
+    private static Button NewSmallButton(string caption) => new ThemeButton {
         Text = caption,
         AutoSize = true,
-        ForeColor = Color.White,
-        BackColor = Theme.SecondaryAction,
-        FlatStyle = FlatStyle.Flat,
         Margin = new Padding(0, 4, 4, 4)
     };
 
     private void ConfigureToolTips() {
-        _toolTip.SetToolTip(_txtInputFolder, "The folder scanned for source videos and funscripts.");
         _toolTip.SetToolTip(_txtAudioFolder, "The folder of voice clips that can be injected into a video's audio.");
         _toolTip.SetToolTip(_chkIncludeSubfolders, "Scans the input folder and every folder underneath it, instead of its top level only. A video is paired with the funscript of its own name wherever that sits, so files with the same name in different folders are reported as ambiguous.");
         _toolTip.SetToolTip(_txtTempFolder, "Where the normalized per-video segments are written before they are joined, in a folder of their own that is removed afterwards. Anything else in here is left alone.");

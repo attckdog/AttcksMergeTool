@@ -22,6 +22,10 @@ internal static class Program
         };
 
         ApplicationConfiguration.Initialize();
+
+        // The parts the system draws - title bars, scrollbars, tick boxes, spin buttons - follow
+        // this. Everything else takes its colours from Theme.
+        Application.SetColorMode(SystemColorMode.Dark);
         Application.Run(new MainForm());
     }
 
