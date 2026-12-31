@@ -30,7 +30,8 @@ public class SettingsStoreTests
             VideoExtensions = [".mp4", ".mkv"],
             LogFontSize = 12F,
             WindowWidth = 1200,
-            WindowHeight = 800
+            WindowHeight = 800,
+            MenuCollapsed = true
         };
 
         Assert.True(store.TrySave(saved, out string? error));
@@ -50,6 +51,32 @@ public class SettingsStoreTests
         Assert.Equal([".mp4", ".mkv"], loaded.VideoExtensions);
         Assert.Equal(12F, loaded.LogFontSize);
         Assert.Equal(1200, loaded.WindowWidth);
+        Assert.True(loaded.MenuCollapsed);
+    }
+
+    [Fact]
+    public void How_the_library_is_shown_round_trips() {
+        using var workspace = new TempWorkspace();
+        var store = new SettingsStore(workspace.Path("settings.json"));
+
+        var saved = new AppSettings();
+        saved.Player.Layout = LibraryLayout.Grid;
+        saved.Player.AlwaysPlayPreviews = true;
+        saved.Player.CollapsedSections = ["Authors"];
+        Assert.True(store.TrySave(saved, out _));
+
+        PlayerSettings loaded = store.Load().Player;
+        Assert.Equal(LibraryLayout.Grid, loaded.Layout);
+        Assert.True(loaded.AlwaysPlayPreviews);
+        Assert.Equal(["Authors"], loaded.CollapsedSections);
+    }
+
+    [Fact]
+    public void A_layout_there_is_not_becomes_the_list() {
+        var settings = new PlayerSettings { Layout = (LibraryLayout)9 };
+        settings.Normalize();
+
+        Assert.Equal(LibraryLayout.List, settings.Layout);
     }
 
     /// <summary>First launch has no file, and that is not something to report.</summary>

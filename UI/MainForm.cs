@@ -36,7 +36,15 @@ public sealed class MainForm : Form
     /// </summary>
     private readonly AppSettings _settings;
 
+    // Characters of the icon font that comes with Windows 10 and 11.
+    private const string IconFontName = "Segoe MDL2 Assets";
+    private const string ViewIcons = "\uE8F1\uE768\uE90F";
+    private const string MenuIcon = "\uE700";
+    private const string SettingsIcon = "\uE713";
+
     private readonly NavList _nav = new();
+    private readonly Button _btnMenu = new ThemeButton { Text = MenuIcon, Dock = DockStyle.Left, BackColor = Theme.SidePanel, TabStop = false };
+    private Font? _iconFont;
     private readonly Tips _toolTip = new();
     private readonly Panel _rail = new() { Dock = DockStyle.Left, BackColor = Theme.SidePanel, Padding = new Padding(8) };
     private readonly Panel _host = new() { Dock = DockStyle.Fill, BackColor = Theme.Window };
@@ -89,18 +97,25 @@ public sealed class MainForm : Form
 
         _btnSettings.Height = Font.Height + LogicalToDeviceUnits(14);
         _btnSettings.TabStop = false;
-        _toolTip.SetToolTip(_nav, point => _nav.RowAt(point) switch {
-            (int)AppView.Library => "Browse, search and organise your videos. (Ctrl+1)",
-            (int)AppView.Player => "Watch a video with its script, and drive your device. (Ctrl+2)",
-            (int)AppView.Tools => "Merge videos, tidy up many scripts at once, sort videos and view scripts. (Ctrl+3)",
-            _ => null
-        });
-        _toolTip.SetToolTip(_btnSettings, "Folders, device, merging and everything else, with help and about.");
+        _toolTip.SetToolTip(_nav, point => _nav.RowAt(point) is var row && ViewTip(row) is { } tip ? Named(((AppView)row).ToString(), tip) : null);
+        _toolTip.SetToolTip(_btnSettings, _ => Named("Settings", "Folders, device, merging and everything else, with help and about."));
+        _toolTip.SetToolTip(_btnMenu, _ => _settings.MenuCollapsed ? "Shows the names in this menu. (Ctrl+B)" : "Shrinks this menu to its icons. (Ctrl+B)");
         _btnSettings.Click += (_, _) => OpenSettings(_settingsPage);
+        _btnSettings.AccessibleName = "Settings";
+        _btnMenu.AccessibleName = "Collapse or expand the menu";
+        _btnMenu.Click += (_, _) => ToggleMenu();
 
-        _rail.Width = Math.Max(_nav.FittedWidth, _btnSettings.PreferredSize.Width) + LogicalToDeviceUnits(20);
+        _iconFont = new Font(IconFontName, Font.Size * 1.2F);
+        _btnMenu.Font = _iconFont;
+        _btnMenu.Width = _nav.IconColumn;
+        _nav.UseIcons(ViewIcons, _iconFont);
+
+        var menuRow = new Panel { Dock = DockStyle.Top, Height = _btnSettings.Height + LogicalToDeviceUnits(6), Padding = new Padding(0, 0, 0, LogicalToDeviceUnits(6)) };
+        menuRow.Controls.Add(_btnMenu);
         _rail.Controls.Add(_nav);
+        _rail.Controls.Add(menuRow);
         _rail.Controls.Add(_btnSettings);
+        ApplyMenu();
 
         _nowPlaying.OpenRequested += () => Navigate(AppView.Player);
         _nowPlaying.Pressed += command => _playerView?.Execute(command);
@@ -130,6 +145,40 @@ public sealed class MainForm : Form
         _libraryView.FoldersRequested += () => OpenSettings(SettingsPage.Library);
         _libraryView.Deleting += items => _playerView?.Release(items);
         _libraryView.ScriptsWritten += videos => _playerView?.ScriptsWritten(videos);
+    }
+
+    // --- The menu ---
+
+    private static string? ViewTip(int row) => row switch {
+        (int)AppView.Library => "Browse, search and organise your videos. (Ctrl+1)",
+        (int)AppView.Player => "Watch a video with its script, and drive your device. (Ctrl+2)",
+        (int)AppView.Tools => "Merge videos, tidy up many scripts at once, sort videos and view scripts. (Ctrl+3)",
+        _ => null
+    };
+
+    /// <summary>A tip that starts with the name, when the menu itself does not show it.</summary>
+    private string Named(string name, string tip) => _settings.MenuCollapsed ? $"{name}\n{tip}" : tip;
+
+    private void ToggleMenu() {
+        _settings.MenuCollapsed = !_settings.MenuCollapsed;
+        ApplyMenu();
+        SaveSettings();
+
+        // Off the button, so that the keys go on to the view.
+        if (!_btnMenu.Focused) return;
+        ActiveControl = null;
+        if (_view == AppView.Library) _libraryView.FocusList();
+    }
+
+    /// <summary>Shows the menu in full or as icons, as the settings say.</summary>
+    private void ApplyMenu() {
+        bool collapsed = _settings.MenuCollapsed;
+        _nav.IconsOnly = collapsed;
+        _btnSettings.Text = collapsed ? SettingsIcon : "Settings";
+        _btnSettings.Font = collapsed ? _iconFont : null;
+        _rail.Width = collapsed
+            ? _nav.IconColumn + _rail.Padding.Horizontal
+            : Math.Max(_nav.FittedWidth, _btnSettings.PreferredSize.Width) + LogicalToDeviceUnits(20);
     }
 
     // --- Views ---
@@ -246,6 +295,11 @@ public sealed class MainForm : Form
             return true;
         }
 
+        if (keyData == (Keys.Control | Keys.B) && !_fullscreen) {
+            ToggleMenu();
+            return true;
+        }
+
         Control? focused = FocusedControl();
         bool typing = focused is TextBoxBase or UpDownBase or ComboBox || focused?.Parent is UpDownBase;
 
@@ -309,13 +363,15 @@ public sealed class MainForm : Form
         dialog.ApplyTo(_settings);
         SaveSettings();
 
+        _libraryView.SettingsReplaced();
         _playerView?.SettingsReplaced();
         if (toolsIdle) _toolsView?.Merge.SettingsReplaced(previous);
 
         PlayerSettings before = previous.Player, after = _settings.Player;
         bool foldersChanged = !before.VideoFolders.SequenceEqual(after.VideoFolders)
                               || !before.ScriptFolders.SequenceEqual(after.ScriptFolders)
-                              || before.IncludeSubfolders != after.IncludeSubfolders;
+                              || before.IncludeSubfolders != after.IncludeSubfolders
+                              || before.HideCopies != after.HideCopies;
         bool kindsChanged = after.VideoFolders.Count > 0 && !previous.VideoExtensions.SequenceEqual(_settings.VideoExtensions);
 
         if (foldersChanged || kindsChanged) _ = _library.ScanAsync(full: false);
@@ -413,6 +469,7 @@ public sealed class MainForm : Form
         if (disposing) {
             _toolTip.Dispose();
             _timer.Dispose();
+            _iconFont?.Dispose();
             _library.Dispose();
         }
 

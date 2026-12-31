@@ -11,7 +11,7 @@ the last.
 
 ## Features
 
-- **Library**: all your videos in one list with pictures, searchable by name, author or tag, with
+- **Library**: all your videos in one list or grid with pictures, searchable by name, author or tag, with
   playlists, favorites and your own tags. See [Library](#library).
 - **Player**: plays videos with their funscripts and drives a TCode device in time with them.
 - **Video and script merged together**: every scene is re-encoded to a common format and
@@ -69,6 +69,9 @@ Everything is in one window. The list on the left switches between **Library**, 
 **Tools** (or press **Ctrl + 1**, **2** and **3**), and **Settings** is below it. A video plays on,
 and a merge runs on, while you look at something else. When you leave the player with a video
 loaded, a bar along the bottom keeps its controls at hand.
+
+For more room, click the button at the top of that list, or press **Ctrl + B**, to shrink it to
+icons. Do it again to bring the names back. The app remembers which you chose.
 
 Point at almost any button or setting to see what it does. **Settings > Help** has a short guide.
 
@@ -422,6 +425,9 @@ Down the left of the library:
   such as `[Studio] Scene.mp4` or `(Name) Scene.mp4`, or the creator its script records. To see
   the rest of one video's, right-click it and choose **More by**.
 
+Click a heading, such as **Authors**, to hide or show what is under it. With the keyboard, move to
+the heading and press Enter. What you hide stays hidden the next time you open the app.
+
 ### Searching and filtering
 
 These narrow down whatever is on show, and work together:
@@ -429,8 +435,23 @@ These narrow down whatever is on show, and work together:
 - **Search** (**Ctrl + F**): every word must appear in the name, an author or a tag.
 - **Script**: with one, multi-axis, single-axis, several scripts, or none.
 - **Length** and **date added**. A video counts as added when its file arrived in its folder.
+  **Added today** starts at midnight.
 
 The last dropdown sets the order. **Clear** resets the filters. They are remembered between sessions.
+
+### Copies of the same video
+
+When the library is scanned, videos that are the same file are found by what is in them, whatever they
+are called and wherever they are, and only one is shown. The count beside the title says how many are
+hidden, and pointing at a video shows where its copies are.
+
+- The one shown has the most script axes, then is in the most playlists and tags.
+- **A script that only a hidden copy has isn't offered for the one shown.** To bring those scripts
+  together, and remove the copies, use [Find Duplicate Videos](#removing-duplicate-videos).
+- A playlist still shows every video you put in it, and so does the list of those flagged for delete.
+- Only files of exactly the same size are compared, by a hash of four pieces of each. The hashes are
+  kept in `player-hashes.json`, so each video is read once.
+- To see them all, untick **Show only one of several copies of the same video** in **Settings > Library**.
 
 ### Tags
 
@@ -438,6 +459,12 @@ Tags are your own labels. Select videos (Ctrl-click, Shift-click, or **Ctrl + A*
 **Tags ▾**, and pick a tag or **New Tag...**. Picking a tag that all of them have takes it off.
 Tags are saved with the app's settings; your files are not changed. A tag goes with the file's
 full path, so a video you move or rename loses its tags, playlists and favorite.
+
+### List or grid
+
+**Show videos as** in **Settings > Library** switches between a list, with one video to a line, and a
+grid of larger pictures side by side. Everything works the same in both. In the grid the arrow keys
+move sideways as well.
 
 ### Pictures
 
@@ -455,6 +482,10 @@ For pictures that move, tick **Play a short preview when you point at a video's 
 **Settings > Library**. It shows five moments from along the video. Each preview is an
 animated GIF, made the first time you point at that video, which takes a second or so, and kept in
 the `Previews` folder inside `Thumbnails`. They take up to about 1 MB each.
+
+To have them all move without pointing, tick **Always play the previews of every video on show**.
+Only the videos you can see play. Any without a preview yet get one, one after another, except while
+a video plays. This uses more memory and processor time, most of all with the grid on a large screen.
 
 **Force Generate Previews**, on the same page, makes them for the whole library ahead of time, and again
 for videos that have one. That takes longer than the thumbnails, and about half a gigabyte for every 1,000 videos.
@@ -670,6 +701,7 @@ mute and the device keys still reach the player.
 | Ctrl + F | Search the library |
 | Alt + Up / Down | Move the selected video up / down its playlist, in the library |
 | Ctrl + 1 / 2 / 3 | Library / player / tools |
+| Ctrl + B | Shrink the menu on the left to icons, or bring the names back |
 
 When the list has focus, the arrow keys, Page Up, Page Down, Home, End and Enter move
 through it as usual. When the search box has focus, the keys type into it.
@@ -696,7 +728,7 @@ Click **Settings** at the bottom left, or **Settings...** in the player. The tab
 
 | Tab | Settings |
 |---|---|
-| Library | Video and funscript folders, checking them for changes, moving previews, making every thumbnail or preview again |
+| Library | Video and funscript folders, checking them for changes, hiding copies, list or grid, moving previews, making every thumbnail or preview again |
 | Device | COM port and connection, script offset, curve between points, auto-home |
 | Axes | Which axes are used, and each one's limits, rest position, scale, speed limit and offset |
 | Motion | Movement made up for axes a scene has no script for |

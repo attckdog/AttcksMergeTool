@@ -10,12 +10,12 @@ namespace AttcksMergeTool.UI;
 public sealed record PlayRequest(string Title, IReadOnlyList<PlayerItem> Videos, PlayerItem? Start, Playlist? Playlist);
 
 /// <summary>
-/// The user's videos as a scrolling list with pictures. Down the side is what to show - all of
+/// The user's videos as a scrolling list or grid with pictures. Down the side is what to show - all of
 /// them, a playlist, a tag or an author - and along the top a search and filters that narrow it.
 /// </summary>
 /// <remarks>
-/// Split by concern: this file is the layout, the filters and what is on show; drawing the rows is
-/// in <c>LibraryView.Rows.cs</c>, playlists and tags in <c>LibraryView.Lists.cs</c>, and exporting
+/// Split by concern: this file is the layout, the filters and what is on show; the list or grid
+/// is in <c>LibraryView.Rows.cs</c>, playlists and tags in <c>LibraryView.Lists.cs</c>, and exporting
 /// motion in <c>LibraryView.Export.cs</c>.
 /// </remarks>
 public sealed partial class LibraryView : UserControl
@@ -39,6 +39,7 @@ public sealed partial class LibraryView : UserControl
 
     private static readonly (string Text, int? Days)[] Ages = [
         ("Added any time", null),
+        ("Added today", 0),
         ("Added this week", 7),
         ("Added this month", 30),
         ("Added in 3 months", 91),
@@ -66,7 +67,7 @@ public sealed partial class LibraryView : UserControl
     /// <summary>The same for the moving previews.</summary>
     public ThumbnailRemaker PreviewRemaker { get; }
 
-    private readonly HoverPreview _preview;
+    private readonly PreviewPlayer _preview;
 
     private readonly CategoryList _categories = new();
     private readonly Label _lblTitle = new() { AutoSize = true, UseMnemonic = false, Margin = new Padding(0) };
@@ -121,7 +122,7 @@ public sealed partial class LibraryView : UserControl
         _scripts = new ScriptPicker(library, this, ShowMessage);
         var pictures = new ThumbnailStore(ThumbnailStore.DefaultFolder, ProcessRunner.Default, ffmpegPath);
         _thumbnails = new ThumbnailLoader(pictures, playing);
-        _preview = new HoverPreview(pictures, RedrawVideo);
+        _preview = new PreviewPlayer(pictures, playing, RedrawPicture);
         _thumbnails.Loaded += RedrawVideo;
 
         Remaker = new ThumbnailRemaker(pictures, () => _library.Status is null ? Pictured() : [], playing);
@@ -187,7 +188,12 @@ public sealed partial class LibraryView : UserControl
         Theme.StyleMenu(_popup);
 
         _categories.Picked += Show;
+        _categories.SectionToggled += ToggleSection;
         _categories.AddRequested += kind => {
+            // Or what was just made would be out of sight.
+            string section = kind == LibraryCategoryKind.Playlist ? CategoryList.PlaylistsHeading : CategoryList.TagsHeading;
+            if (Settings.CollapsedSections.Contains(section)) ToggleSection(section);
+
             if (kind == LibraryCategoryKind.Playlist) CreatePlaylist([], show: true);
             else CreateTag([], show: true);
         };
@@ -322,6 +328,13 @@ public sealed partial class LibraryView : UserControl
 
     // --- What is on show ---
 
+    /// <summary>Folds the rows under a heading of the side list away, or brings them back.</summary>
+    private void ToggleSection(string section) {
+        if (!Settings.CollapsedSections.Remove(section)) Settings.CollapsedSections.Add(section);
+        _saveSettings();
+        _categories.Fill(_library, Category);
+    }
+
     /// <summary>Shows another category, from the top.</summary>
     private void Show(LibraryCategory category) {
         Settings.Category = category;
@@ -382,6 +395,8 @@ public sealed partial class LibraryView : UserControl
         string text = $"{_shown.Count:N0} video{(_shown.Count == 1 ? "" : "s")}";
         long totalMs = _shown.Sum(item => (long)(_library.DetailsOf(item)?.DurationMs ?? 0));
         if (totalMs > 0) text += $" \u00B7 {Duration(totalMs)}";
+
+        if (Category.Kind == LibraryCategoryKind.All && _library.CopyCount is > 0 and var copies) text += $" \u00B7 {copies:N0} cop{(copies == 1 ? "y" : "ies")} hidden";
 
         if (ActivePlaylist is { } playlist) {
             int found = playlist.Videos.Count(path => _library.Find(path) is not null);
@@ -639,7 +654,7 @@ public sealed partial class LibraryView : UserControl
     /// <remarks>The list itself is not told when it is the view that is hidden.</remarks>
     protected override void OnVisibleChanged(EventArgs e) {
         base.OnVisibleChanged(e);
-        if (!Visible) _preview.Leave();
+        WatchPreviews();
     }
 
     protected override void Dispose(bool disposing) {
@@ -654,6 +669,7 @@ public sealed partial class LibraryView : UserControl
                 remaker.Dispose();
             }
             _thumbnails.Dispose();
+            _watch.Dispose();
             _preview.Dispose();
             _typing.Dispose();
             _messageTimer.Dispose();

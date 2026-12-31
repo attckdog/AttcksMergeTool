@@ -151,6 +151,9 @@ public sealed class AppSettings
     public int WindowHeight { get; set; }
     public bool WindowMaximized { get; set; }
 
+    /// <summary>Show the list of views down the left of the window as icons alone.</summary>
+    public bool MenuCollapsed { get; set; }
+
     /// <summary>
     /// Width of the side panel, as the splitter was last left. Stored rather than the splitter
     /// distance itself, which only means anything alongside the window width it was measured at.

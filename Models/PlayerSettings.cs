@@ -10,6 +10,16 @@ public enum ScriptCurve
     Linear
 }
 
+/// <summary>How the library lays out its videos.</summary>
+public enum LibraryLayout
+{
+    /// <summary>One to a line, with a small picture.</summary>
+    List,
+
+    /// <summary>Side by side, each under a large picture.</summary>
+    Grid
+}
+
 /// <summary>One device axis: whether it is driven, the part of its travel a script may use, and how the script is shaped for it.</summary>
 public sealed class AxisRange
 {
@@ -140,11 +150,19 @@ public sealed class PlayerSettings
 
     // --- Library ---
 
+    /// <summary>Whether the library shows only one of several videos that are the same file.</summary>
+    public bool HideCopies { get; set; } = true;
+
+    public LibraryLayout Layout { get; set; } = LibraryLayout.List;
+
     /// <summary>
     /// Whether a video's picture in the library moves while the pointer is on it. Off by default, as
     /// each preview takes a moment to make and far more room than a picture.
     /// </summary>
     public bool AnimatedPreviews { get; set; }
+
+    /// <summary>Whether the pictures of all the videos on show move, all the time, wherever the pointer is.</summary>
+    public bool AlwaysPlayPreviews { get; set; }
 
     /// <summary>Videos marked as favourites, by full path.</summary>
     public List<string> Favorites { get; set; } = [];
@@ -167,6 +185,9 @@ public sealed class PlayerSettings
 
     /// <summary>What the library shows: every video, a playlist, an author and so on.</summary>
     public Services.LibraryCategory Category { get; set; } = Services.LibraryCategory.All;
+
+    /// <summary>The headings down the side of the library whose rows are folded away, by their text.</summary>
+    public List<string> CollapsedSections { get; set; } = [];
 
     /// <summary>Start a playlist again from the top once its last video ends.</summary>
     public bool RepeatPlaylist { get; set; }
@@ -239,6 +260,7 @@ public sealed class PlayerSettings
         copy.Filter = Filter.Clone();
         copy.Playlists = [.. Playlists.Select(playlist => playlist.Clone())];
         copy.Tags = [.. Tags.Select(tag => tag.Clone())];
+        copy.CollapsedSections = [.. CollapsedSections];
 
         return copy;
     }
@@ -266,12 +288,14 @@ public sealed class PlayerSettings
         Playlists = Playlist.CleanAll(Playlists);
         Tags = Playlist.CleanAll(Tags);
         Category ??= Services.LibraryCategory.All;
+        CollapsedSections = [.. (CollapsedSections ?? []).Where(section => !string.IsNullOrWhiteSpace(section)).Distinct()];
 
         Volume = Math.Clamp(Volume, 0, 100);
         BaudRate = BaudRate > 0 ? BaudRate : DefaultBaudRate;
         UpdateRateHz = Math.Clamp(UpdateRateHz, 10, 200);
         OffsetMs = Math.Clamp(OffsetMs, -1000, 1000);
         if (!Enum.IsDefined(Curve)) Curve = ScriptCurve.Smooth;
+        if (!Enum.IsDefined(Layout)) Layout = LibraryLayout.List;
         AutoHomeDelayMs = Math.Clamp(AutoHomeDelayMs, 0, 60_000);
         AutoHomeDurationMs = Math.Clamp(AutoHomeDurationMs, 0, 30_000);
 

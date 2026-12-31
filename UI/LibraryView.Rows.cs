@@ -1,8 +1,9 @@
+using AttcksMergeTool.Models;
 using AttcksMergeTool.Services;
 
 namespace AttcksMergeTool.UI;
 
-/// <summary>The library's rows: a picture, the name, who it is by, its tags and its scripts.</summary>
+/// <summary>The library's rows or tiles: a picture, the name, who it is by, its tags and its scripts.</summary>
 /// <remarks>
 /// The list is a virtual one, which asks for a row only as it is drawn, so thousands of videos
 /// cost no more than the few on show.
@@ -13,7 +14,7 @@ public sealed partial class LibraryView
     private const string NotFavoriteMark = "\u2606";
     private const string DeleteMark = "\u2715";
 
-    private readonly ListView _list = new DoubleBufferedListView {
+    private readonly DoubleBufferedListView _list = new DoubleBufferedListView {
         Dock = DockStyle.Fill,
         View = View.Details,
         HeaderStyle = ColumnHeaderStyle.None,
@@ -32,6 +33,9 @@ public sealed partial class LibraryView
 
     private Font? _nameFont;
 
+    /// <summary>Looks at which videos are on show, to play their previews. A list does not say when it is scrolled.</summary>
+    private readonly System.Windows.Forms.Timer _watch = new() { Interval = 200 };
+
     private List<PlayerItem> _shown = [];
     private Dictionary<string, int> _rowOf = new(StringComparer.OrdinalIgnoreCase);
 
@@ -48,7 +52,8 @@ public sealed partial class LibraryView
         _list.Columns.Add("Video", 400);
 
         _list.RetrieveVirtualItem += (_, e) => e.Item = e.ItemIndex < _shown.Count
-            ? new ListViewItem(_shown[e.ItemIndex].Name) { ToolTipText = _shown[e.ItemIndex].VideoPath }
+            // A tile's name is drawn on it. As its label, it would reach over the tiles beside and below, and take their clicks.
+            ? new ListViewItem(InGrid ? string.Empty : _shown[e.ItemIndex].Name) { ToolTipText = TipOf(_shown[e.ItemIndex]) }
             : new ListViewItem(string.Empty);
         _list.DrawItem += DrawVideo;
         _list.Resize += (_, _) => FitColumn();
@@ -61,7 +66,44 @@ public sealed partial class LibraryView
         _list.VirtualItemsSelectionRangeChanged += (_, _) => SelectionChanged();
         _list.MouseDown += ListMouseDown;
         _list.MouseMove += (_, e) => PreviewUnder(e.Location);
-        _list.MouseLeave += (_, _) => _preview.Leave();
+        _list.MouseLeave += (_, _) => {
+            if (!Settings.AlwaysPlayPreviews) _preview.Clear();
+        };
+        _watch.Tick += (_, _) => PreviewShown();
+        ApplyLayout();
+    }
+
+    private string TipOf(PlayerItem item) {
+        string[] copies = [.. _library.CopiesOf(item)];
+        return copies.Length == 0 ? item.VideoPath : $"{item.VideoPath}\n\nThe same video is also at:\n{string.Join("\n", copies)}";
+    }
+
+    private bool InGrid => _list.View == View.LargeIcon;
+
+    /// <summary>Takes up the settings that say how the videos are shown.</summary>
+    public void SettingsReplaced() {
+        ApplyLayout();
+        WatchPreviews();
+    }
+
+    /// <summary>Lays the videos out as the settings say, with the same ones on show.</summary>
+    private void ApplyLayout() {
+        bool grid = Settings.Layout == LibraryLayout.Grid;
+        if (grid == InGrid) return;
+
+        int first = RowsOnShow().Select(row => (int?)row).FirstOrDefault() ?? 0;
+        _preview.Clear();
+
+        if (grid) _list.ShowTiles(TileSize());
+        else _list.ShowRows();
+
+        FitColumn();
+        if (_list.IsHandleCreated && first < _shown.Count) {
+            // Up from the end, which leaves it at the top.
+            _list.EnsureVisible(_shown.Count - 1);
+            _list.EnsureVisible(first);
+        }
+        _list.Invalidate();
     }
 
     private bool _selectionPending;
@@ -141,28 +183,99 @@ public sealed partial class LibraryView
         if (_rowOf.TryGetValue(path, out int row) && row < _list.VirtualListSize) _list.RedrawItems(row, row, invalidateOnly: true);
     }
 
+    private void RedrawPicture(string path) {
+        if (_rowOf.TryGetValue(path, out int row) && row < _list.VirtualListSize) _list.Invalidate(PartsOf(row).Picture);
+    }
+
+    /// <summary>The rows that can be seen, even in part, from the top.</summary>
+    private IEnumerable<int> RowsOnShow() {
+        if (!_list.IsHandleCreated || !_list.Visible) yield break;
+
+        int count = Math.Min(_shown.Count, _list.VirtualListSize);
+        int low = 0, high = count;
+
+        while (low < high) {
+            int middle = (low + high) / 2;
+            if (_list.GetItemRect(middle).Bottom <= 0) low = middle + 1;
+            else high = middle;
+        }
+
+        for (int row = low; row < count && _list.GetItemRect(row).Top < _list.ClientSize.Height; row++) yield return row;
+    }
+
     // --- Drawing ---
 
-    /// <summary>Where the star goes, at the right end of a row; a click there marks a favorite.</summary>
-    private Rectangle StarBounds(Rectangle row) {
-        int size = LogicalToDeviceUnits(30);
-        return new Rectangle(row.Right - size - LogicalToDeviceUnits(8), row.Y + ((row.Height - size) / 2), size, size);
+    /// <summary>Where the parts of a row or tile go. A click on the star marks a favorite.</summary>
+    private readonly record struct Parts(Rectangle Bounds, Rectangle Picture, Rectangle Name, Rectangle About, Rectangle Chips, Rectangle Star);
+
+    private int TileGap => LogicalToDeviceUnits(7);
+
+    private int TileLine => Font.Height + LogicalToDeviceUnits(5);
+
+    private int TileNameHeight => (2 * _nameFont!.Height) + LogicalToDeviceUnits(6);
+
+    private Size TileSize() {
+        int width = LogicalToDeviceUnits(240);
+        return new Size(width + (2 * TileGap), (width * ThumbnailStore.Height / ThumbnailStore.Width) + TileNameHeight + (2 * TileLine) + (3 * TileGap));
     }
 
-    private Rectangle PictureBounds(Rectangle row) {
-        int gap = LogicalToDeviceUnits(7);
-        int height = row.Height - (2 * gap) - 1;
-        return new Rectangle(row.X + gap, row.Y + gap, height * ThumbnailStore.Width / ThumbnailStore.Height, height);
+    private Parts PartsOf(int row) {
+        int gap = TileGap;
+        int starSize = LogicalToDeviceUnits(30);
+
+        if (InGrid) {
+            Rectangle tile = _list.TileBounds(row);
+            int inner = tile.Width - (2 * gap);
+            var above = new Rectangle(tile.X + gap, tile.Y + gap, inner, inner * ThumbnailStore.Height / ThumbnailStore.Width);
+            var name = new Rectangle(above.X, above.Bottom + gap, inner - starSize, TileNameHeight);
+            var about = new Rectangle(above.X, name.Bottom, inner, TileLine);
+
+            return new Parts(tile, above, name, about, about with { Y = about.Bottom },
+                new Rectangle(above.Right - starSize + LogicalToDeviceUnits(4), name.Y - LogicalToDeviceUnits(4), starSize, starSize));
+        }
+
+        Rectangle bounds = _list.GetItemRect(row);
+        int height = bounds.Height - (2 * gap) - 1;
+        var picture = new Rectangle(bounds.X + gap, bounds.Y + gap, height * ThumbnailStore.Width / ThumbnailStore.Height, height);
+        var star = new Rectangle(bounds.Right - starSize - LogicalToDeviceUnits(8), bounds.Y + ((bounds.Height - starSize) / 2), starSize, starSize);
+
+        int x = picture.Right + LogicalToDeviceUnits(12);
+        int third = height / 3;
+        var line = new Rectangle(x, picture.Y, star.X - x - gap, third);
+
+        return new Parts(bounds, picture, line, line with { Y = line.Y + third }, line with { Y = line.Y + (2 * third) }, star);
     }
+
+    /// <summary>Plays the previews of the videos on show, while the view is, if the user wants that.</summary>
+    private void WatchPreviews() {
+        _watch.Enabled = Visible && Settings.AlwaysPlayPreviews;
+        if (!_watch.Enabled) _preview.Clear();
+    }
+
+    private void PreviewShown() {
+        if (FindForm() is not { WindowState: not FormWindowState.Minimized }) {
+            _preview.Clear();
+            return;
+        }
+
+        _preview.Show([.. RowsOnShow().Select(row => PreviewOf(row, PartsOf(row).Picture.Size)).OfType<PreviewRequest>()], patient: true);
+    }
+
+    /// <summary>What the preview of a row is made from, or null until its length is known.</summary>
+    private PreviewRequest? PreviewOf(int row, Size size) =>
+        _library.DetailsOf(_shown[row]) is { } details ? new PreviewRequest(_shown[row].VideoPath, _library.StampOf(_shown[row]), details.DurationMs, size) : null;
 
     /// <summary>Plays the preview of the video whose picture is at <paramref name="point"/>, if the user wants them.</summary>
     private void PreviewUnder(Point point) {
+        // They all play as it is.
+        if (Settings.AlwaysPlayPreviews) return;
+
         if (Settings.AnimatedPreviews && _list.HitTest(point).Item is { Index: >= 0 } row && row.Index < _shown.Count
-            && PictureBounds(row.Bounds) is var picture && picture.Contains(point)
-            && _shown[row.Index] is var item && _library.DetailsOf(item) is { } details) {
-            _preview.Enter(item.VideoPath, _library.StampOf(item), details.DurationMs, picture.Size);
+            && PartsOf(row.Index).Picture is var picture && picture.Contains(point)
+            && PreviewOf(row.Index, picture.Size) is { } preview) {
+            _preview.Show([preview], patient: false);
         } else {
-            _preview.Leave();
+            _preview.Clear();
         }
     }
 
@@ -172,7 +285,8 @@ public sealed partial class LibraryView
         PlayerItem item = _shown[e.ItemIndex];
         VideoDetails? details = _library.DetailsOf(item);
         Graphics g = e.Graphics;
-        Rectangle row = e.Bounds;
+        Parts parts = PartsOf(e.ItemIndex);
+        Rectangle row = parts.Bounds;
 
         // Not e.State, which says selected for every row of a list that keeps its selection on show.
         bool selected = _list.SelectedIndices.Contains(e.ItemIndex);
@@ -180,33 +294,33 @@ public sealed partial class LibraryView
         Color quiet = selected ? Theme.Text : Theme.MutedText;
 
         using (var brush = new SolidBrush(background)) g.FillRectangle(brush, row);
-        using (var line = new Pen(Theme.Card)) g.DrawLine(line, row.Left, row.Bottom - 1, row.Right, row.Bottom - 1);
+        if (!InGrid) {
+            using var line = new Pen(Theme.Card);
+            g.DrawLine(line, row.Left, row.Bottom - 1, row.Right, row.Bottom - 1);
+        }
 
-        Rectangle picture = PictureBounds(row);
-        int gap = picture.X - row.X;
-        int height = picture.Height;
-        DrawPicture(g, picture, item, details);
+        DrawPicture(g, parts.Picture, item, details);
+
+        // Only the picture is to be drawn again when a preview moves on a frame.
+        if (!g.IsVisible(Rectangle.Union(parts.Name, parts.Chips)) && !g.IsVisible(parts.Star)) return;
 
         const TextFormatFlags Line = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
-        Rectangle star = StarBounds(row);
-        int x = picture.Right + LogicalToDeviceUnits(12);
-        int width = star.X - x - gap;
-        int third = height / 3;
-
-        Rectangle LineAt(int line) => new(x, picture.Y + (line * third), width, third);
+        // Over two lines, as a tile is narrow. TextBoxControl leaves out a line that would be cut in half.
+        const TextFormatFlags TwoLines = TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl
+            | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
 
         bool flagged = _library.IsFlagged(item);
-        TextRenderer.DrawText(g, flagged ? $"{DeleteMark} {item.Name}" : item.Name, _nameFont, LineAt(0),
-            flagged ? Theme.MissingValue : _playing is not null && string.Equals(_playing, item.VideoPath, StringComparison.OrdinalIgnoreCase) && !selected ? Theme.Link : Theme.Text, Line);
+        TextRenderer.DrawText(g, flagged ? $"{DeleteMark} {item.Name}" : item.Name, _nameFont, parts.Name,
+            flagged ? Theme.MissingValue : _playing is not null && string.Equals(_playing, item.VideoPath, StringComparison.OrdinalIgnoreCase) && !selected ? Theme.Link : Theme.Text, InGrid ? TwoLines : Line);
 
         List<string> about = [.. _library.AuthorsOf(item)];
         if (details is { Added.Year: > 1980 }) about.Add($"Added {details.Added:d MMM yyyy}");
-        TextRenderer.DrawText(g, string.Join("  \u00B7  ", about), Font, LineAt(1), quiet, Line);
+        TextRenderer.DrawText(g, string.Join("  \u00B7  ", about), Font, parts.About, quiet, Line);
 
-        DrawChips(g, LineAt(2), item, details, selected);
+        DrawChips(g, parts.Chips, item, details, selected);
 
         bool favorite = _library.IsFavorite(item);
-        TextRenderer.DrawText(g, favorite ? FavoriteMark : NotFavoriteMark, _titleFont, star, favorite ? Theme.Warning : Theme.InactiveText,
+        TextRenderer.DrawText(g, favorite ? FavoriteMark : NotFavoriteMark, _titleFont, parts.Star, favorite ? Theme.Warning : Theme.InactiveText,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
 
@@ -279,7 +393,7 @@ public sealed partial class LibraryView
 
     private void ListMouseDown(object? sender, MouseEventArgs e) {
         if (e.Button != MouseButtons.Left || _list.HitTest(e.Location).Item is not { } row || row.Index < 0 || row.Index >= _shown.Count) return;
-        if (!StarBounds(row.Bounds).Contains(e.Location)) return;
+        if (!PartsOf(row.Index).Star.Contains(e.Location)) return;
 
         PlayerItem item = _shown[row.Index];
 

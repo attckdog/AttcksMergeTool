@@ -124,7 +124,7 @@ public static class PlayerHotkeys
     /// <summary>The help text: every binding with its keys.</summary>
     public static string Help() =>
         string.Join("\r\n", Bindings.Select(binding => $"{string.Join(" / ", binding.Keys.Take(2).Select(Describe)) + (binding.Keys.Length > 2 ? " ... 9" : ""),-22}{binding.Description}"))
-        + "\r\n\r\nCtrl+1, Ctrl+2 and Ctrl+3 go to the library, the player and the tools. In the library, play / pause, "
+        + "\r\n\r\nCtrl+1, Ctrl+2 and Ctrl+3 go to the library, the player and the tools. Ctrl+B shrinks the menu on the left to icons, or brings the names back. In the library, play / pause, "
         + "stop, next, previous, the chapter keys, shuffle, mute and the device keys still reach the player."
         + "\r\n\r\nWhile a video list has focus, the arrows, Page Up/Down, Home and End move through it and "
         + "Enter plays. Press Escape to give the keys back to the player.";
