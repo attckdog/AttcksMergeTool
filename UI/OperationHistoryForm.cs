@@ -55,6 +55,7 @@ internal sealed class OperationHistoryForm : Form
         Text = "Bulk Operations History";
         Size = new Size(1150, 760);
         MinimumSize = new Size(800, 500);
+        Icon = AppIcon.Window;
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
         ShowInTaskbar = false;

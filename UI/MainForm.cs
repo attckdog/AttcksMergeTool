@@ -73,6 +73,7 @@ public sealed class MainForm : Form
 
     private void BuildUi() {
         Text = AppTitle;
+        Icon = AppIcon.Window;
         MinimumSize = new Size(900, 600);
         Size = DefaultWindowSize();
         StartPosition = FormStartPosition.CenterScreen;

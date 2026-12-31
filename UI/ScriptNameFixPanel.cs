@@ -986,6 +986,7 @@ public sealed class ScriptNameFixPanel : UserControl
         using var window = new Form {
             Text = title,
             Size = new Size(1000, 520),
+            Icon = AppIcon.Window,
             StartPosition = FormStartPosition.CenterParent,
             MinimizeBox = false,
             ShowInTaskbar = false,

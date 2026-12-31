@@ -79,6 +79,7 @@ public sealed class MotionSettingsForm : Form
         Text = $"Motion - {axisName}";
         Size = new Size(820, 820);
         MinimumSize = new Size(640, 560);
+        Icon = AppIcon.Window;
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
         ShowInTaskbar = false;

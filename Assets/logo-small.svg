@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Attck's Funscript &amp; Video Merger">
+  <!-- attckdog's Doberman, wearing a funscript's strokes as its collar. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d81f30"/>
+      <stop offset="1" stop-color="#8c0613"/>
+    </linearGradient>
+    <clipPath id="edge"><rect x="0" y="0" width="256" height="256" rx="52"/></clipPath>
+    <clipPath id="above"><polygon points="0,0 0,206 80,206 100,196 124,166 152,208 178,166 226,206 256,206 256,0"/></clipPath>
+    <clipPath id="below"><polygon points="0,256 0,206 80,206 100,196 124,166 152,208 178,166 226,206 256,206 256,256"/></clipPath>
+    <mask id="collar" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+      <rect width="256" height="256" fill="#fff"/>
+      <polyline points="80,206 100,196 124,166 152,208 178,166 226,206" fill="none" stroke="#000" stroke-width="16" stroke-linejoin="round"/>
+    </mask>
+    <path id="dog" d="M150 24 C158 46 172 64 181 86 C190 108 196 138 200 170 C204 200 214 226 226 256 H86 C97 226 105 202 104 178 C103 168 97 162 87 160 L51 156 C41 155 36 149 35 141 L33 131 C32 123 37 118 45 116 L88 104 C97 101 102 91 112 85 C119 81 126 79 132 78 C136 60 142 42 150 24 Z"/>
+  </defs>
+  <rect x="0" y="0" width="256" height="256" rx="52" fill="url(#tile)"/>
+  <g clip-path="url(#edge)">
+    <g mask="url(#collar)">
+      <use href="#dog" fill="#fff" clip-path="url(#above)"/>
+      <use href="#dog" fill="#2a0509" clip-path="url(#below)"/>
+    </g>
+    <path d="M104 108 L122 102 L118 114 Z" fill="#a50c1b" stroke="#a50c1b" stroke-width="8" stroke-linejoin="round"/>
+  </g>
+</svg>
