@@ -22,8 +22,9 @@ public sealed class PlayerDetailsCache
     /// Bumped when what is measured changes, so older entries are measured again. 2: only
     /// movement axes are counted, so other versions of a script and vibration tracks are not.
     /// 3: the script's creator and the date added are read too.
+    /// 4: scripts with decimal times can be read.
     /// </summary>
-    private const int CurrentVersion = 3;
+    private const int CurrentVersion = 4;
 
     /// <param name="Version">Which <see cref="CurrentVersion"/> measured it; 0 for entries from before versions.</param>
     public sealed record Entry(string Stamp, int? DurationMs, int AxisCount, DateTime Modified, int Version = 0, DateTime Added = default, string? Creator = null);

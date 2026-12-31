@@ -16,6 +16,8 @@ public enum PlayerCommand
     JumpToPercent,
     Next,
     Previous,
+    NextChapter,
+    PreviousChapter,
     ToggleShuffle,
     VolumeUp,
     VolumeDown,
@@ -66,6 +68,8 @@ public static class PlayerHotkeys
         ([Keys.D0, Keys.D1, Keys.D2, Keys.D3, Keys.D4, Keys.D5, Keys.D6, Keys.D7, Keys.D8, Keys.D9], PlayerCommand.JumpToPercent, "Jump to 0% - 90% of the video"),
         ([Keys.N, Keys.PageDown], PlayerCommand.Next, "Next video"),
         ([Keys.P, Keys.PageUp], PlayerCommand.Previous, "Previous video"),
+        ([Keys.Shift | Keys.N], PlayerCommand.NextChapter, "Next chapter or bookmark"),
+        ([Keys.Shift | Keys.P], PlayerCommand.PreviousChapter, "Previous chapter or bookmark"),
         ([Keys.R], PlayerCommand.ToggleShuffle, "Shuffle on / off"),
         ([Keys.Up], PlayerCommand.VolumeUp, "Volume up"),
         ([Keys.Down], PlayerCommand.VolumeDown, "Volume down"),
@@ -100,7 +104,8 @@ public static class PlayerHotkeys
 
     /// <summary>What the library hands on to the player, which plays on while the library is on show.</summary>
     private static readonly HashSet<PlayerCommand> LibraryCommands = [
-        PlayerCommand.PlayPause, PlayerCommand.Stop, PlayerCommand.Next, PlayerCommand.Previous, PlayerCommand.ToggleShuffle,
+        PlayerCommand.PlayPause, PlayerCommand.Stop, PlayerCommand.Next, PlayerCommand.Previous,
+        PlayerCommand.NextChapter, PlayerCommand.PreviousChapter, PlayerCommand.ToggleShuffle,
         PlayerCommand.Mute, PlayerCommand.ToggleDevice, PlayerCommand.HomeDevice
     ];
 
@@ -120,7 +125,7 @@ public static class PlayerHotkeys
     public static string Help() =>
         string.Join("\r\n", Bindings.Select(binding => $"{string.Join(" / ", binding.Keys.Take(2).Select(Describe)) + (binding.Keys.Length > 2 ? " ... 9" : ""),-22}{binding.Description}"))
         + "\r\n\r\nCtrl+1, Ctrl+2 and Ctrl+3 go to the library, the player and the tools. In the library, play / pause, "
-        + "stop, next, previous, shuffle, mute and the device keys still reach the player."
+        + "stop, next, previous, the chapter keys, shuffle, mute and the device keys still reach the player."
         + "\r\n\r\nWhile a video list has focus, the arrows, Page Up/Down, Home and End move through it and "
         + "Enter plays. Press Escape to give the keys back to the player.";
 

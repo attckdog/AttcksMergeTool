@@ -60,6 +60,8 @@ public sealed partial class LibraryView
         _list.SelectedIndexChanged += (_, _) => SelectionChanged();
         _list.VirtualItemsSelectionRangeChanged += (_, _) => SelectionChanged();
         _list.MouseDown += ListMouseDown;
+        _list.MouseMove += (_, e) => PreviewUnder(e.Location);
+        _list.MouseLeave += (_, _) => _preview.Leave();
     }
 
     private bool _selectionPending;
@@ -147,6 +149,23 @@ public sealed partial class LibraryView
         return new Rectangle(row.Right - size - LogicalToDeviceUnits(8), row.Y + ((row.Height - size) / 2), size, size);
     }
 
+    private Rectangle PictureBounds(Rectangle row) {
+        int gap = LogicalToDeviceUnits(7);
+        int height = row.Height - (2 * gap) - 1;
+        return new Rectangle(row.X + gap, row.Y + gap, height * ThumbnailStore.Width / ThumbnailStore.Height, height);
+    }
+
+    /// <summary>Plays the preview of the video whose picture is at <paramref name="point"/>, if the user wants them.</summary>
+    private void PreviewUnder(Point point) {
+        if (Settings.AnimatedPreviews && _list.HitTest(point).Item is { Index: >= 0 } row && row.Index < _shown.Count
+            && PictureBounds(row.Bounds) is var picture && picture.Contains(point)
+            && _shown[row.Index] is var item && _library.DetailsOf(item) is { } details) {
+            _preview.Enter(item.VideoPath, _library.StampOf(item), details.DurationMs, picture.Size);
+        } else {
+            _preview.Leave();
+        }
+    }
+
     private void DrawVideo(object? sender, DrawListViewItemEventArgs e) {
         if (e.ItemIndex < 0 || e.ItemIndex >= _shown.Count || e.Bounds.Height <= 0) return;
 
@@ -163,9 +182,9 @@ public sealed partial class LibraryView
         using (var brush = new SolidBrush(background)) g.FillRectangle(brush, row);
         using (var line = new Pen(Theme.Card)) g.DrawLine(line, row.Left, row.Bottom - 1, row.Right, row.Bottom - 1);
 
-        int gap = LogicalToDeviceUnits(7);
-        int height = row.Height - (2 * gap) - 1;
-        var picture = new Rectangle(row.X + gap, row.Y + gap, height * ThumbnailStore.Width / ThumbnailStore.Height, height);
+        Rectangle picture = PictureBounds(row);
+        int gap = picture.X - row.X;
+        int height = picture.Height;
         DrawPicture(g, picture, item, details);
 
         const TextFormatFlags Line = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
@@ -193,7 +212,8 @@ public sealed partial class LibraryView
 
     private void DrawPicture(Graphics g, Rectangle bounds, PlayerItem item, VideoDetails? details) {
         // Its length says where in the video to take it.
-        Image? image = details is null ? null : _thumbnails.Get(item.VideoPath, _library.StampOf(item), details.DurationMs, bounds.Size);
+        Image? image = _preview.FrameOf(item.VideoPath)
+            ?? (details is null ? null : _thumbnails.Get(item.VideoPath, _library.StampOf(item), details.DurationMs, bounds.Size));
 
         if (image is not null) {
             g.DrawImage(image, bounds);
@@ -202,15 +222,24 @@ public sealed partial class LibraryView
             g.FillRectangle(blank, bounds);
         }
 
+        if (_preview.IsLoading(item.VideoPath)) {
+            DrawPictureLabel(g, "Loading...", bounds, right: false);
+        }
+
         if (details?.DurationMs is not { } ms) return;
 
         var span = TimeSpan.FromMilliseconds(ms);
         string length = span.TotalHours >= 1 ? span.ToString(@"h\:mm\:ss") : span.ToString(@"m\:ss");
-        Size size = TextRenderer.MeasureText(g, length, Font, Size.Empty, TextFormatFlags.NoPadding);
-        var label = new Rectangle(bounds.Right - size.Width - 8, bounds.Bottom - size.Height - 2, size.Width + 6, size.Height);
+        DrawPictureLabel(g, length, bounds, right: true);
+    }
+
+    /// <summary>Text on a dark patch in a bottom corner of the picture.</summary>
+    private void DrawPictureLabel(Graphics g, string text, Rectangle bounds, bool right) {
+        Size size = TextRenderer.MeasureText(g, text, Font, Size.Empty, TextFormatFlags.NoPadding);
+        var label = new Rectangle(right ? bounds.Right - size.Width - 8 : bounds.X + 2, bounds.Bottom - size.Height - 2, size.Width + 6, size.Height);
 
         using (var shade = new SolidBrush(Color.FromArgb(190, 0, 0, 0))) g.FillRectangle(shade, label);
-        TextRenderer.DrawText(g, length, Font, label, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, text, Font, label, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
 
     /// <summary>The last line: how many axes and scripts, then the tags, each on a small card.</summary>

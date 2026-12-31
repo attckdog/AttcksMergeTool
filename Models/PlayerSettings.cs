@@ -140,6 +140,12 @@ public sealed class PlayerSettings
 
     // --- Library ---
 
+    /// <summary>
+    /// Whether a video's picture in the library moves while the pointer is on it. Off by default, as
+    /// each preview takes a moment to make and far more room than a picture.
+    /// </summary>
+    public bool AnimatedPreviews { get; set; }
+
     /// <summary>Videos marked as favourites, by full path.</summary>
     public List<string> Favorites { get; set; } = [];
 

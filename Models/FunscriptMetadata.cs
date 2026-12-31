@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace AttcksMergeTool.Models;
@@ -18,4 +19,14 @@ public class FunscriptMetadata
     [JsonPropertyName("tags")] public List<string>? Tags { get; set; }
     [JsonPropertyName("title")] public string? Title { get; set; }
     [JsonPropertyName("type")] public string? Type { get; set; }
+
+    /// <summary>
+    /// OpenFunscripter's chapters and bookmarks, kept as they were written: tools differ in how they
+    /// write them, and one odd entry must not make the whole script unreadable. See
+    /// <see cref="Services.SceneMarks"/>.
+    /// </summary>
+    [JsonPropertyName("chapters")] public JsonElement? Chapters { get; set; }
+
+    /// <inheritdoc cref="Chapters"/>
+    [JsonPropertyName("bookmarks")] public JsonElement? Bookmarks { get; set; }
 }

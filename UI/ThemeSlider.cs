@@ -44,13 +44,26 @@ internal sealed class ThemeSlider : Control
         }
     }
 
+    /// <summary>Values to mark along the track, such as where chapters start.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public IReadOnlyList<int> Ticks {
+        get => _ticks;
+        set {
+            _ticks = value;
+            Invalidate();
+        }
+    }
+
+    private IReadOnlyList<int> _ticks = [];
+
     protected override Size DefaultSize => new(120, 24);
 
     private float ThumbRadius => LogicalToDeviceUnits(6);
 
     private float TrackWidth => Math.Max(1, Width - (2 * ThumbRadius) - 2);
 
-    private int ValueAt(int x) => (int)Math.Round((x - ThumbRadius - 1) / TrackWidth * Maximum);
+    /// <summary>The value at <paramref name="x"/>, which is past either end when that is off the track.</summary>
+    public int ValueAt(int x) => (int)Math.Round((x - ThumbRadius - 1) / TrackWidth * Maximum);
 
     protected override void OnMouseDown(MouseEventArgs e) {
         base.OnMouseDown(e);
@@ -93,6 +106,14 @@ internal sealed class ThemeSlider : Control
         Theme.FillRounded(e.Graphics, new RectangleF(left, middle - (thickness / 2), TrackWidth, thickness), thickness / 2, Theme.Border);
         if (x - left > thickness) {
             Theme.FillRounded(e.Graphics, new RectangleF(left, middle - (thickness / 2), x - left, thickness), thickness / 2, Theme.Link);
+        }
+
+        // Gaps in the track rather than lines on it, so they show on both colours.
+        float gap = LogicalToDeviceUnits(2);
+        using (var brush = new SolidBrush(BackColor)) {
+            foreach (int tick in _ticks) {
+                if (tick > 0 && tick < _maximum) e.Graphics.FillRectangle(brush, left + (TrackWidth * tick / Maximum) - (gap / 2), middle - thickness, gap, thickness * 2);
+            }
         }
 
         float radius = _hovered || _dragging ? ThumbRadius : ThumbRadius * 0.8F;

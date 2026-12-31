@@ -26,6 +26,9 @@ public sealed record ScriptOverview(string Title, IReadOnlyList<AxisTrack> Track
 {
     /// <summary>Who the main script says made it, or null.</summary>
     public string? Creator { get; init; }
+
+    /// <summary>The chapters and bookmarks to show, in time order.</summary>
+    public IReadOnlyList<SceneMark> Marks { get; init; } = [];
 }
 
 /// <summary>Reads a scene's scripts and works out the numbers the script viewer draws.</summary>
@@ -128,6 +131,7 @@ public static class ScriptAnalysis
         var tracks = new List<AxisTrack>();
         int durationMs = 0;
         string? creator = null;
+        IReadOnlyList<SceneMark> marks = [];
 
         void Add(string axis, string source, List<ActionPoint>? actions, bool generated) {
             if (actions is not { Count: > 0 }) return;
@@ -145,6 +149,7 @@ public static class ScriptAnalysis
                 Add(FunscriptAxisMap.Resolve(axis.Id, axis.Id), main, axis.Actions, generated);
             }
 
+            marks = SceneMarks.Combine([], SceneMarks.Of(script));
             creator = script.Metadata?.Creator?.Trim() is { Length: > 0 } name ? name : null;
             if (script.Metadata is { Duration: > 0 } metadata) durationMs = ToMs(metadata.Duration);
         }
@@ -164,7 +169,7 @@ public static class ScriptAnalysis
 
         string title = scene.MainScriptPath is { } path ? Path.GetFileName(path) : scene.Name;
 
-        return new ScriptOverview(title, [.. tracks.OrderBy(track => OrderOf(track.Axis)).ThenBy(track => track.Axis, StringComparer.OrdinalIgnoreCase)], durationMs) { Creator = creator };
+        return new ScriptOverview(title, [.. tracks.OrderBy(track => OrderOf(track.Axis)).ThenBy(track => track.Axis, StringComparer.OrdinalIgnoreCase)], durationMs) { Creator = creator, Marks = marks };
     }
 
 

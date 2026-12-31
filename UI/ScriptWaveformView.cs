@@ -188,6 +188,24 @@ public sealed class ScriptWaveformView : Control
 
             DrawRow(g, overview, overview.Tracks[i], row, first: i == 0);
         }
+
+        DrawMarks(g, overview, rowHeight);
+    }
+
+    /// <summary>A line down the rows where each chapter or bookmark starts. Hovering names it.</summary>
+    private void DrawMarks(Graphics g, ScriptOverview overview, int rowHeight) {
+        Rectangle plot = PlotArea(new Rectangle(0, 0, ClientSize.Width, rowHeight));
+        int bottom = (overview.Tracks.Count * (rowHeight + RowGap)) - RowGap;
+
+        using var chapter = new Pen(Color.FromArgb(190, Color.White), 1F);
+        using var bookmark = new Pen(Color.FromArgb(190, Color.White), 1F) { DashStyle = DashStyle.Dash };
+
+        foreach (SceneMark mark in overview.Marks) {
+            if (mark.StartMs <= 0 || mark.StartMs >= overview.DurationMs) continue;
+
+            float x = plot.Left + (float)((double)mark.StartMs / overview.DurationMs * plot.Width);
+            g.DrawLine(mark.IsBookmark ? bookmark : chapter, x, 0, x, bottom);
+        }
     }
 
     private int RowHeight(ScriptOverview overview) =>
@@ -308,14 +326,17 @@ public sealed class ScriptWaveformView : Control
             text += $"  ·  {overview.Tracks[rowIndex].Axis} {pos}";
         }
 
-        Size size = TextRenderer.MeasureText(text, _messageFont);
-        int x = point.X + 10 + size.Width > ClientSize.Width ? point.X - 10 - size.Width : point.X + 10;
+        // The width of a line is how close the pointer can be brought to it.
+        int nearMs = (int)Math.Min(int.MaxValue / 2, 2.0 / plot.Width * overview.DurationMs);
+        if (SceneMarks.At(overview.Marks, (long)at + nearMs) is >= 0 and int mark) text += $"  \u00B7  {overview.Marks[mark].Name}";
+
+        Size size = TextRenderer.MeasureText(text, _messageFont, Size.Empty, TextFormatFlags.NoPrefix);
+        int x = point.X + 10 + size.Width > ClientSize.Width ? Math.Max(0, point.X - 10 - size.Width) : point.X + 10;
         var box = new Rectangle(x, Math.Max(0, point.Y - size.Height - 6), size.Width + 4, size.Height + 2);
 
         using (var fill = new SolidBrush(Color.FromArgb(220, 20, 20, 20))) g.FillRectangle(fill, box);
-        TextRenderer.DrawText(g, text, _messageFont, box, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        TextRenderer.DrawText(g, text, _messageFont, box, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
     }
-
 
     private static string FormatTime(int ms, bool withMs) {
         var time = TimeSpan.FromMilliseconds(ms);

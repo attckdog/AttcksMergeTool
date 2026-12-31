@@ -502,6 +502,9 @@ public sealed class VideoLibrary : IDisposable
         _details[item.VideoPath] = details;
     }
 
+    /// <summary>The chapters in the video file itself.</summary>
+    public Task<IReadOnlyList<SceneMark>> ReadChaptersAsync(PlayerItem item) => Task.Run(() => NewProbe().GetChaptersAsync(item.VideoPath));
+
     private FFprobe NewProbe() => new(ProcessRunner.Default, MergeOptions.FromSettings(_settings()).FfprobePath);
 
     /// <summary>Has <see cref="DetailsChanged"/> raised soon, once for everything read until then.</summary>

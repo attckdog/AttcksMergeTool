@@ -413,10 +413,16 @@ full path, so a video you move or rename loses its tags, playlists and favorite.
 
 ### Pictures
 
-Pictures are made with ffmpeg, a fifth of the way into each video. The rows you are looking at come
+Pictures are made with ffmpeg, a fifth of the way into each video, or halfway if that one is all black
+or all white. The rows you are looking at come
 first and the rest follow in the background, except while a video plays. A large library takes a
 while the first time. They are kept in `%LOCALAPPDATA%\AttcksMergeTool\Thumbnails`; you can delete
 that folder, and they are made again.
+
+For pictures that move, tick **Play a short preview when you point at a video's picture** in
+**Settings > Library and Device...**. It shows five moments from along the video. Each preview is an
+animated GIF, made the first time you point at that video, which takes a second or so, and kept in
+the `Previews` folder inside `Thumbnails`. They take up to about 1 MB each.
 
 ## Player
 
@@ -447,6 +453,21 @@ one scene in sibling folders, each with its own script:
 
 A video counts as multi-axis only if it has a movement axis besides the stroke. For names
 that are close but not the same, use **Tools > Bulk Operations**.
+
+### Chapters and bookmarks
+
+The player shows the chapters in the video file together with the chapters and bookmarks in its
+script, including those made in OpenFunscripter and the scene markers of a merge.
+
+- They are marked on the seek bar and on the script; a dashed line is a bookmark. Point at either to
+  see the name.
+- **Chapters 3/12 ▾**, under the seek bar, lists them. Click one to jump to it. The button is there
+  only when the video or its script has some.
+- **Shift + N** and **Shift + P** go to the next and previous one. More than 3 seconds in, **Shift + P**
+  goes back to the start of the current one first.
+
+Where the video and the script mark the same place, within a second, it's listed once. Picking
+another script changes the list to match. Reading a video's own chapters needs ffprobe.
 
 ### Alternate scripts
 
@@ -595,6 +616,7 @@ mute and the device keys still reach the player.
 | Home / End | Start / last 5 seconds |
 | 0-9 | Jump to 0%-90% |
 | N, Page Down / P, Page Up | Next / previous video |
+| Shift + N / Shift + P | Next / previous chapter or bookmark |
 | R | Shuffle on / off |
 | Up / Down | Volume |
 | M | Mute |

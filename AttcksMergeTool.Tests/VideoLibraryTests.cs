@@ -1,3 +1,5 @@
+using System.Drawing;
+
 using AttcksMergeTool.Models;
 using AttcksMergeTool.Services;
 using AttcksMergeTool.Tests.Support;
@@ -248,5 +250,65 @@ public sealed class ThumbnailStoreTests : IDisposable
         Assert.Null(await store.EnsureAsync(video, null, 100_000));
         Assert.Null(await store.EnsureAsync(video, null, 100_000));
         Assert.Equal(2, _runner.Invocations.Count);
+    }
+
+    [Theory]
+    [InlineData("Black", "Red", "20,50", "Red")]
+    [InlineData("White", "Red", "20,50", "Red")]
+    [InlineData("Red", "Blue", "20", "Red")]
+    [InlineData("Black", "White", "20,50", "Black")]
+    public async Task A_black_or_white_picture_is_taken_halfway_instead(string first, string second, string taken, string kept) {
+        string video = _workspace.WriteVideo("A.mp4");
+        _runner.Respond = call => {
+            Paint(call.Arguments[^1], Color.FromName(SecondsOf(call) == "20" ? first : second));
+            return string.Empty;
+        };
+
+        string? path = await NewStore().EnsureAsync(video, null, 100_000);
+
+        using var picture = new Bitmap(path!);
+        Color expected = Color.FromName(kept), actual = picture.GetPixel(100, 100);
+        Assert.True(Math.Abs(expected.R - actual.R) + Math.Abs(expected.G - actual.G) + Math.Abs(expected.B - actual.B) < 20, actual.ToString());
+        Assert.Equal(taken, string.Join(',', _runner.Invocations.Select(SecondsOf)));
+        Assert.Single(Directory.GetFiles(_workspace.Path("thumbs")));
+    }
+
+    [Fact]
+    public void A_mostly_black_picture_that_shows_something_is_not_blank() {
+        using var picture = new Bitmap(320, 180);
+        using (Graphics g = Graphics.FromImage(picture)) {
+            g.Clear(Color.Black);
+            Assert.True(BlankPicture.IsBlank(picture));
+            g.FillRectangle(Brushes.Gray, 120, 60, 60, 60);
+        }
+
+        Assert.False(BlankPicture.IsBlank(picture));
+    }
+
+    [Fact]
+    public async Task A_preview_is_made_once_from_moments_along_the_video() {
+        string video = _workspace.WriteVideo("A.mp4");
+        _runner.Respond = call => {
+            File.WriteAllText(call.Arguments[^1], "gif");
+            return string.Empty;
+        };
+
+        string? path = await NewStore().EnsurePreviewAsync(video, null, 100_000);
+
+        Assert.Equal(path, await NewStore().EnsurePreviewAsync(video, null, 100_000));
+        Assert.EndsWith(".gif", path);
+        IReadOnlyList<string> arguments = Assert.Single(_runner.Invocations).Arguments;
+        Assert.Equal(["10", "28", "46", "64", "82"], arguments.Zip(arguments.Skip(1)).Where(pair => pair.First == "-ss").Select(pair => pair.Second));
+
+        await NewStore().EnsurePreviewAsync(_workspace.WriteVideo("Short.mp4"), null, 5000);
+        Assert.Single(_runner.Invocations[1].Arguments, argument => argument == "-i");
+    }
+
+    private static string SecondsOf(FakeProcessRunner.Invocation call) => call.Arguments[call.Arguments.ToList().IndexOf("-ss") + 1];
+
+    private static void Paint(string path, Color colour) {
+        using var picture = new Bitmap(320, 180);
+        using (Graphics g = Graphics.FromImage(picture)) g.Clear(colour);
+        picture.Save(path, System.Drawing.Imaging.ImageFormat.Jpeg);
     }
 }
